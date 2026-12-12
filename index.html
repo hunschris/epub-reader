@@ -99,6 +99,7 @@ body.selecting #select-bar{display:flex}
 .menu-item{display:flex;width:100%;text-align:left;padding:15px 6px;font-size:16px;border-bottom:1px solid var(--line);align-items:center;gap:10px}
 .menu-item:last-child{border-bottom:none}
 .menu-item.danger{color:#b3382c}
+.menu-item .menu-check{margin-left:auto;color:var(--accent);font-weight:700;font-size:18px;min-width:24px;text-align:right}
 .sheet input[type=text]{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--border);font-size:16px;background:var(--bg);color:var(--text)}
 .sheet-actions{display:flex;gap:10px;margin-top:16px}
 .sheet-actions .btn{flex:1}
@@ -158,8 +159,12 @@ mark.hl{border-radius:3px;padding:0 1px;color:inherit;cursor:pointer}
 .toc-item.current{font-weight:600;color:var(--gold)}
 .bm-item{padding:12px 10px;border-bottom:1px solid var(--line)}
 .bm-item .bm-text{font-size:14px;line-height:1.6}
-.bm-item .bm-meta{font-size:12px;color:var(--dim);margin-top:4px;display:flex;gap:12px}
-.bm-item .bm-meta button{color:#b3382c;font-size:12px;padding:0}
+.bm-item .bm-meta{font-size:13px;color:var(--dim);margin-top:6px;display:flex;align-items:center;gap:12px}
+.bm-item .bm-meta .bm-chapter{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bm-item .bm-actions{display:flex;align-items:center;margin-top:2px}
+.bm-item .bm-actions button{font-size:14px;padding:10px 14px;min-height:44px;min-width:64px;border-radius:10px}
+.bm-item .bm-actions .bm-go{color:var(--accent);font-weight:600;text-align:left;padding-left:2px}
+.bm-item .bm-actions .bm-del{color:#b3382c;margin-left:auto;text-align:right;padding-right:2px}
 #settings-panel{position:absolute;top:calc(env(safe-area-inset-top) + 62px);right:12px;z-index:6;border-radius:16px;padding:16px;width:250px;display:none;box-shadow:0 10px 32px rgba(0,0,0,.22)}
 #settings-panel.open{display:block}
 #settings-panel .row{display:flex;align-items:center;gap:10px;margin-bottom:14px}
@@ -566,7 +571,7 @@ async function chapterHtml(parsed,chapterIndex,blobUrls){
   return doc.body?doc.body.innerHTML:"";
 }
 /* ================= 狀態 ================= */
-let books=[],settings={viewMode:"grid",sort:"recent",fontSize:18,theme:"paper"};
+let books=[],settings={viewMode:"grid",sort:"recent",fontSize:18,theme:"paper",hideFinished:false};
 let searchQuery="",selecting=false,selected=new Set(),coverUrls=[];
 async function loadSettings(){
   const rows=await dbGetAll("settings");
@@ -587,6 +592,7 @@ async function loadBooks(){
 }
 function sortedBooks(){
   let list=books.slice();
+  if(settings.hideFinished)list=list.filter(b=>!b.finishedAt);
   if(searchQuery){
     const q=searchQuery.toLowerCase();
     list=list.filter(b=>(b.title||"").toLowerCase().includes(q)||(b.author||"").toLowerCase().includes(q));
@@ -633,9 +639,20 @@ function renderShelf(){
   const list=sortedBooks();
   const shelf=$("shelf");
   if(!list.length){
-    shelf.innerHTML=books.length
-      ? '<div id="empty"><div class="empty-title">找不到符合的書籍</div><div class="empty-text">書架上沒有書名或作者包含「'+esc(searchQuery)+'」的書，試下其他關鍵字。</div></div>'
-      : '<div id="empty"><div class="empty-title">書架還是空的</div><div class="empty-text">按右上角的「＋」，選一個 EPUB 檔案，就可以開始閱讀。書會存在這部手機裡，下次打開會回到你上次讀到的位置。</div></div>';
+    const hiddenCount=settings.hideFinished?books.filter(b=>b.finishedAt).length:0;
+    if(!books.length){
+      shelf.innerHTML='<div id="empty"><div class="empty-title">書架還是空的</div><div class="empty-text">按右上角的「＋」，選一個 EPUB 檔案，就可以開始閱讀。書會存在這部手機裡，下次打開會回到你上次讀到的位置。</div></div>';
+    }else if(searchQuery){
+      const q=searchQuery.toLowerCase();
+      const hiddenMatch=settings.hideFinished&&books.some(b=>b.finishedAt&&((b.title||"").toLowerCase().includes(q)||(b.author||"").toLowerCase().includes(q)));
+      shelf.innerHTML=hiddenMatch
+        ? '<div id="empty"><div class="empty-title">已閱讀書籍已隱藏</div><div class="empty-text">符合「'+esc(searchQuery)+'」的書已標記為已閱讀，現正隱藏。按右上角「...」取消「隱藏已閱讀」即可顯示。</div></div>'
+        : '<div id="empty"><div class="empty-title">找不到符合的書籍</div><div class="empty-text">書架上沒有書名或作者包含「'+esc(searchQuery)+'」的書，試下其他關鍵字。</div></div>';
+    }else if(hiddenCount){
+      shelf.innerHTML='<div id="empty"><div class="empty-title">已閱讀書籍已隱藏</div><div class="empty-text">書架共有 '+books.length+' 本書，其中 '+hiddenCount+' 本已閱讀現正隱藏。按右上角「...」取消「隱藏已閱讀」即可顯示。</div></div>';
+    }else{
+      shelf.innerHTML='<div id="empty"><div class="empty-title">書架還是空的</div><div class="empty-text">按右上角的「＋」，選一個 EPUB 檔案，就可以開始閱讀。</div></div>';
+    }
     return;
   }
   if(settings.viewMode==="grid"){
@@ -856,10 +873,23 @@ $("view-toggle").addEventListener("click",async()=>{
 });
 /* ================= 更多選單 / 多選 ================= */
 $("more-btn").addEventListener("click",()=>{
+  const hideLabel=()=>'<span>隱藏已閱讀</span><span class="menu-check" aria-hidden="true">'+(settings.hideFinished?"✓":"")+"</span>";
   openSheet("<h2>更多功能</h2>"+
     '<button class="menu-item" id="more-select">選擇書籍</button>'+
+    '<button class="menu-item" id="more-hide-finished" aria-pressed="'+(!!settings.hideFinished)+'">'+hideLabel()+"</button>"+
     '<button class="menu-item" id="more-backup">備份與還原</button>');
   $("more-select").onclick=()=>{closeSheet();enterSelecting();};
+  $("more-hide-finished").onclick=async e=>{
+    const btn=e.currentTarget;
+    await saveSetting("hideFinished",!settings.hideFinished);
+    /* 隱藏後唔好留低已選但睇唔到嘅書，多選計數先一致 */
+    if(settings.hideFinished)for(const id of[...selected]){
+      const b=books.find(x=>x.id===id);if(b&&b.finishedAt)selected.delete(id);}
+    btn.innerHTML=hideLabel();
+    btn.setAttribute("aria-pressed",String(!!settings.hideFinished));
+    renderShelf();if(selecting)updateSelectBar();
+    toast(settings.hideFinished?"已隱藏已閱讀書籍":"已顯示已閱讀書籍");
+  };
   $("more-backup").onclick=()=>openBackupPanel();
 });
 function enterSelecting(){selecting=true;selected.clear();document.body.classList.add("selecting");renderShelf();updateSelectBar();}
@@ -938,7 +968,7 @@ async function buildBackup(){
   const manifest={format:"dian-zi-shu-yue-du-qi-backup",version:1,exportedAt:new Date().toISOString(),
     settings:{fontSize:settings.fontSize,theme:settings.theme,
       sortOrder:{recent:"recentRead",added:"recentAdded",name:"title"}[settings.sort]||"recentRead",
-      viewMode:settings.viewMode,sort:settings.sort},
+      viewMode:settings.viewMode,sort:settings.sort,hideFinished:!!settings.hideFinished},
     books:manifestBooks};
   files.unshift({name:"manifest.json",data:new TextEncoder().encode(JSON.stringify(manifest,null,2))});
   return writeZip(files);
@@ -1044,8 +1074,8 @@ $("backup-input").addEventListener("change",async e=>{
         const ms=manifest.settings;
         const sortMap={recentRead:"recent",recentAdded:"added",title:"name"};
         const mapped={viewMode:ms.viewMode,fontSize:ms.fontSize,theme:ms.theme,
-          sort:ms.sort||sortMap[ms.sortOrder]};
-        for(const k of["viewMode","sort","fontSize","theme"])
+          hideFinished:ms.hideFinished,sort:ms.sort||sortMap[ms.sortOrder]};
+        for(const k of["viewMode","sort","fontSize","theme","hideFinished"])
           if(mapped[k]!=null)await saveSetting(k,mapped[k]);
       }
       if(replace&&!failures.length&&restored>0)
@@ -1184,6 +1214,7 @@ function saveProgress(now){
 $("reader-scroll").addEventListener("scroll",()=>{
   const st=$("reader-scroll").scrollTop;
   const delta=Math.abs(st-lastScrollTop);lastScrollTop=st;
+  if(Date.now()<suppressSaveUntil){updateProgress();return;}
   const panelOpen=$("drawer").classList.contains("open")||$("settings-panel").classList.contains("open")||$("color-row").classList.contains("open");
   if(barsVisible&&!selectionArmed&&!rememberedSel&&!panelOpen){
     scrollAccum+=delta;
@@ -1191,6 +1222,8 @@ $("reader-scroll").addEventListener("scroll",()=>{
   }
   saveProgress(false);
 },{passive:true});
+$("reader-scroll").addEventListener("touchstart",()=>{jumpToken++;suppressSaveUntil=0;},{passive:true});
+$("reader-scroll").addEventListener("wheel",()=>{jumpToken++;suppressSaveUntil=0;},{passive:true});
 $("reader-content").addEventListener("pointerdown",e=>{
   tapStart={x:e.clientX,y:e.clientY,t:Date.now()};
 },{passive:true});
@@ -1210,10 +1243,61 @@ $("reader-content").addEventListener("click",e=>{
   if($("color-row").classList.contains("open")){$("color-row").classList.remove("open");return;}
   scrollAccum=0;setBars(!barsVisible);
 });
+let jumpToken=0,suppressSaveUntil=0;
+function scrollReaderTo(targetTop){
+  const scroller=$("reader-scroll");
+  const max=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
+  scroller.scrollTop=Math.max(0,Math.min(targetTop,max));
+  lastScrollTop=scroller.scrollTop;scrollAccum=0;
+}
+function settleJump(token,align){
+  /* 章節已全部渲染；圖片載入/字體可能令位置漂移，短時間內重新對齊，
+     期間抑制進度保存，唔好被舊位置覆寫。用戶一捲動就取消（token 失效）。 */
+  suppressSaveUntil=Date.now()+900;
+  const run=()=>{if(token===jumpToken)align();};
+  requestAnimationFrame(()=>requestAnimationFrame(run));
+  setTimeout(run,120);setTimeout(run,450);
+  setTimeout(()=>{if(token===jumpToken){updateProgress();saveProgress(false);}},950);
+}
+function gotoHighlight(hl){
+  if(!hl||!curParsed)return;
+  const token=++jumpToken;
+  $("drawer").classList.remove("open");
+  const align=()=>{
+    const sec=$("reader-content").querySelector('section.chapter[data-chapter="'+hl.chapterIndex+'"]');
+    if(!sec)return;
+    let mark=sec.querySelector('mark.hl[data-hl-id="'+hl.id+'"]');
+    if(!mark){applyHighlightToDom(hl);mark=sec.querySelector('mark.hl[data-hl-id="'+hl.id+'"]');}
+    const scroller=$("reader-scroll");
+    if(mark){
+      const delta=mark.getBoundingClientRect().top-scroller.getBoundingClientRect().top;
+      scrollReaderTo(scroller.scrollTop+delta-Math.round(scroller.clientHeight*0.28));
+    }else{
+      /* mark 搵唔到（例如文字對唔上）：按 startOffset 喺章節文字比例估算 */
+      const len=Math.max(1,(sec.textContent||"").length);
+      const ratio=Math.min(1,Math.max(0,(hl.startOffset||0)/len));
+      scrollReaderTo(sec.offsetTop+sec.offsetHeight*ratio-Math.round(scroller.clientHeight*0.28));
+    }
+    updateProgress();
+  };
+  align();settleJump(token,align);
+}
+function gotoBookmark(bm){
+  if(!bm||!curParsed)return;
+  const token=++jumpToken;
+  $("drawer").classList.remove("open");
+  const align=()=>{
+    const sec=$("reader-content").querySelector('section.chapter[data-chapter="'+bm.chapterIndex+'"]');
+    if(sec)scrollReaderTo(sec.offsetTop+sec.offsetHeight*(bm.scrollRatio||0));
+    updateProgress();
+  };
+  align();settleJump(token,align);
+}
 function gotoChapter(idx){
   idx=Math.max(0,Math.min(idx,curParsed.spine.length-1));
+  jumpToken++;
   const sec=$("reader-content").querySelector('[data-chapter="'+idx+'"]');
-  if(sec)$("reader-scroll").scrollTop=sec.offsetTop;
+  if(sec)scrollReaderTo(sec.offsetTop);
   updateProgress();saveProgress(false);
 }
 $("prev-chapter").addEventListener("click",()=>gotoChapter(currentChapter()-1));
@@ -1261,26 +1345,23 @@ function renderDrawer(){
     if(!curBookmarks.length){list.innerHTML='<div class="bm-item">未有書籤。按右上角書籤圖示加入。</div>';return;}
     list.innerHTML=curBookmarks.slice().sort((a,b)=>a.chapterIndex-b.chapterIndex||a.scrollRatio-b.scrollRatio)
       .map(bm=>'<div class="bm-item"><div class="bm-text">'+esc(bm.label)+'</div>'+
-        '<div class="bm-meta"><span>'+new Date(bm.createdAt).toLocaleString("zh-Hant")+'</span>'+
-        '<button data-bm-go="'+bm.id+'">前往</button><button data-bm-del="'+bm.id+'">刪除</button></div></div>').join("");
+        '<div class="bm-actions"><button class="bm-go" data-bm-go="'+bm.id+'">前往</button>'+
+        '<button class="bm-del" data-bm-del="'+bm.id+'">刪除</button></div></div>').join("");
     list.querySelectorAll("[data-bm-go]").forEach(el=>el.onclick=()=>{
-      const bm=curBookmarks.find(x=>x.id===el.dataset.bmGo);
-      $("drawer").classList.remove("open");
-      const sec=$("reader-content").querySelector('[data-chapter="'+bm.chapterIndex+'"]');
-      if(sec)$("reader-scroll").scrollTop=sec.offsetTop+sec.offsetHeight*(bm.scrollRatio||0);
+      gotoBookmark(curBookmarks.find(x=>x.id===el.dataset.bmGo));
     });
     list.querySelectorAll("[data-bm-del]").forEach(el=>el.onclick=async()=>{
       await dbDelete("bookmarks",el.dataset.bmDel);
       curBookmarks=curBookmarks.filter(x=>x.id!==el.dataset.bmDel);renderDrawer();});
   }else{
     if(!curHighlights.length){list.innerHTML='<div class="bm-item">未有劃線。選取文字後按底部「劃線」按鈕。</div>';return;}
-    list.innerHTML=curHighlights.slice().sort((a,b)=>a.chapterIndex-b.chapterIndex)
+    list.innerHTML=curHighlights.slice().sort((a,b)=>a.chapterIndex-b.chapterIndex||(a.startOffset||0)-(b.startOffset||0))
       .map(hl=>'<div class="bm-item"><div class="bm-text"><mark class="hl" style="background:'+hl.color+'">'+esc(hl.text)+'</mark></div>'+
-        '<div class="bm-meta"><span>'+esc(chapterLabel(hl.chapterIndex))+'</span>'+
-        '<button data-hl-go="'+hl.id+'">前往</button><button data-hl-del="'+hl.id+'">刪除</button></div></div>').join("");
+        '<div class="bm-meta"><span class="bm-chapter">'+esc(chapterLabel(hl.chapterIndex))+'</span></div>'+
+        '<div class="bm-actions"><button class="bm-go" data-hl-go="'+hl.id+'">前往</button>'+
+        '<button class="bm-del" data-hl-del="'+hl.id+'">刪除</button></div></div>').join("");
     list.querySelectorAll("[data-hl-go]").forEach(el=>el.onclick=()=>{
-      const hl=curHighlights.find(x=>x.id===el.dataset.hlGo);
-      $("drawer").classList.remove("open");gotoChapter(hl.chapterIndex);});
+      gotoHighlight(curHighlights.find(x=>x.id===el.dataset.hlGo));});
     list.querySelectorAll("[data-hl-del]").forEach(el=>el.onclick=async()=>{
       await deleteHighlight(el.dataset.hlDel);renderDrawer();});
   }
