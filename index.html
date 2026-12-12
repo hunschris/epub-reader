@@ -264,7 +264,6 @@ const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;"
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
 let toastTimer=null;
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2600);}
-function fmtSize(n){if(!n)return"";if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(0)+" KB";return (n/1048576).toFixed(1)+" MB";}
 const COVER_COLORS=["#2f5d50","#33526b","#6b3a4a","#7a5a2e","#44554f","#59486e","#8a3b2e","#2e6b6b","#946b1f","#3d4a7a","#5d6b2f","#333333"];
 function hashColor(title){let h=0;for(const c of String(title||""))h=(h*31+c.charCodeAt(0))>>>0;return COVER_COLORS[h%COVER_COLORS.length];}
 const HL_COLORS=[{name:"黃",value:"#fde68a"},{name:"綠",value:"#bbf7d0"},{name:"粉紅",value:"#fbcfe8"},{name:"藍",value:"#bfdbfe"},{name:"紫",value:"#ddd6fe"}];
@@ -585,7 +584,7 @@ function progressPct(book){
   return Math.max(0,Math.min(100,((book.progress&&book.progress.percent)||0)*100));
 }
 function progressText(book){
-  if(book.finishedAt)return "已閱讀";
+  if(book.finishedAt)return ""; /* 已閱讀只顯示綠色徽章，下面唔重複文字 */
   const pct=progressPct(book);
   if(pct>0)return "已讀 "+(Math.round(pct*10)/10).toString().replace(/\.0$/,"")+"%";
   return "尚未開始";
@@ -617,7 +616,7 @@ function renderShelf(){
         '<div class="book-author">'+esc(b.author||"作者不詳")+"</div></div>"+
         '<div class="card-foot"><div class="progress-wrap">'+
         '<div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div>'+
-        '<div class="book-meta">'+progressText(b)+(b.size?" · "+fmtSize(b.size):"")+"</div></div>"+
+        (progressText(b)?'<div class="book-meta">'+progressText(b)+"</div>":"")+"</div>"+
         '<button class="dots-btn" data-menu="'+b.id+'" aria-label="其他選項">…</button></div></div>';
     }).join("")+"</div>";
   }else{
@@ -630,7 +629,7 @@ function renderShelf(){
         (b.finishedAt?'<span class="badge-read">已閱讀</span>':"")+
         '<div class="book-author">'+esc(b.author||"作者不詳")+"</div>"+
         '<div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div>'+
-        '<div class="book-meta">'+progressText(b)+(b.size?" · "+fmtSize(b.size):"")+"</div></div></div>"+
+        (progressText(b)?'<div class="book-meta">'+progressText(b)+"</div>":"")+"</div></div>"+
         '<button class="list-dots" data-menu="'+b.id+'" aria-label="其他選項">…</button></div>';
     }).join("")+"</div>";
   }
@@ -794,6 +793,9 @@ function extOf(blob,fallback){
 }
 async function buildBackup(){
   const allBooks=await dbGetAll("books");
+  /* v2：EPUB/封面 Blob 喺 files store，books 只存 metadata，要 join 返先攞到書檔 */
+  let allFiles=[];try{allFiles=await dbGetAll("files");}catch(e){}
+  const filesById=new Map(allFiles.map(f=>[f.id,f]));
   const allBookmarks=await dbGetAll("bookmarks");
   const allHighlights=await dbGetAll("highlights");
   const files=[];const manifestBooks=[];
@@ -801,12 +803,17 @@ async function buildBackup(){
   for(const b of allBooks){
     n++;
     const epubPath="books/"+n+".epub";
-    files.push({name:epubPath,data:new Uint8Array(await b.epubBlob.arrayBuffer())});
+    const rec=filesById.get(b.id)||{};
+    const epubBlob=b.epubBlob||rec.epubBlob||null;
+    const coverBlob=b.coverBlob||rec.coverBlob||null;
+    const customCoverBlob=b.customCoverBlob||rec.customCoverBlob||null;
+    if(!epubBlob||!epubBlob.size)throw new Error("找不到《"+(b.title||"")+"》嘅書籍檔案，無法備份");
+    files.push({name:epubPath,data:new Uint8Array(await epubBlob.arrayBuffer())});
     let coverPath=null,customCoverPath=null;
-    if(b.coverBlob){coverPath="covers/"+n+"-epub."+extOf(b.coverBlob);
-      files.push({name:coverPath,data:new Uint8Array(await b.coverBlob.arrayBuffer())});}
-    if(b.customCoverBlob){customCoverPath="covers/"+n+"-custom."+extOf(b.customCoverBlob);
-      files.push({name:customCoverPath,data:new Uint8Array(await b.customCoverBlob.arrayBuffer())});}
+    if(coverBlob&&coverBlob.size){coverPath="covers/"+n+"-epub."+extOf(coverBlob);
+      files.push({name:coverPath,data:new Uint8Array(await coverBlob.arrayBuffer())});}
+    if(customCoverBlob&&customCoverBlob.size){customCoverPath="covers/"+n+"-custom."+extOf(customCoverBlob);
+      files.push({name:customCoverPath,data:new Uint8Array(await customCoverBlob.arrayBuffer())});}
     const prog=b.progress||{chapterIndex:0,scrollRatio:0,percent:0};
     const iso=v=>v?new Date(v).toISOString():null;
     const colorName={"#fde68a":"yellow","#bbf7d0":"green","#fbcfe8":"pink","#bfdbfe":"blue","#ddd6fe":"purple"};
@@ -816,9 +823,9 @@ async function buildBackup(){
       progressPct:Math.round((prog.percent||0)*1000)/10,
       finishedAt:iso(b.finishedAt),addedAt:iso(b.addedAt),lastReadAt:iso(b.lastReadAt),
       file:epubPath,
-      epubCover:coverPath?{path:coverPath,mimeType:b.coverBlob.type||"image/jpeg"}:null,
-      customCover:customCoverPath?{path:customCoverPath,mimeType:b.customCoverBlob.type||"image/jpeg"}:null,
-      progress:prog,size:b.size||0,epub:epubPath,cover:coverPath,
+      epubCover:coverPath?{path:coverPath,mimeType:coverBlob.type||"image/jpeg"}:null,
+      customCover:customCoverPath?{path:customCoverPath,mimeType:customCoverBlob.type||"image/jpeg"}:null,
+      progress:prog,size:b.size||epubBlob.size||0,epub:epubPath,cover:coverPath,
       bookmarks:allBookmarks.filter(x=>x.bookId===b.id).map(x=>({id:x.id,chapterIndex:x.chapterIndex,
         chapterFraction:x.scrollRatio||0,chapterTitle:x.label||"",excerpt:x.excerpt||"",createdAt:iso(x.createdAt)})),
       highlights:allHighlights.filter(x=>x.bookId===b.id).map(x=>({id:x.id,chapterIndex:x.chapterIndex,
