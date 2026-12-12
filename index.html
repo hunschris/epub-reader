@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>電子書閱讀器</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -22,7 +22,7 @@ button{font-family:inherit;cursor:pointer;color:inherit;background:none;border:n
 input{font-family:inherit}
 #app{max-width:768px;margin:0 auto;min-height:100dvh;padding:0 16px}
 /* ---------- 書架 ---------- */
-header.shelf-head{position:sticky;top:0;z-index:20;background:var(--bar);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:calc(env(safe-area-inset-top) + 24px) 0 8px}
+header.shelf-head{position:sticky;top:0;z-index:20;background:var(--bar);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:calc(env(safe-area-inset-top) + 24px) 0 10px}
 .head-row{display:flex;align-items:center;gap:8px}
 .head-row h1{font-family:var(--serif);font-size:30px;font-weight:600;margin:0;flex:1;letter-spacing:.025em;line-height:1.2}
 .icon-btn{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--surface);border:1px solid var(--border);box-shadow:0 0 0 1px var(--border);flex:none;color:var(--text)}
@@ -33,7 +33,7 @@ header.shelf-head{position:sticky;top:0;z-index:20;background:var(--bar);backdro
 #search-row{display:none;margin-top:4px;padding:4px 0 8px;gap:8px;align-items:center}
 #search-row.open{display:flex}
 #search-input{flex:1;padding:10px 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:16px;color:var(--text)}
-.sort-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:4px 0;font-size:14px;color:var(--dim)}
+.sort-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-top:12px;padding:6px 0 4px;font-size:14px;color:var(--dim)}
 body.selecting .sort-row{display:none}
 .sort-label{font-size:14px;color:var(--dim)}
 .sort-seg{display:flex;background:var(--surface);box-shadow:0 0 0 1px var(--border);border-radius:999px;padding:4px}
@@ -102,16 +102,17 @@ body.selecting #select-bar{display:flex}
 .sheet input[type=text]{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--border);font-size:16px;background:var(--bg);color:var(--text)}
 .sheet-actions{display:flex;gap:10px;margin-top:16px}
 .sheet-actions .btn{flex:1}
-.swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:14px 0}
-.swatch{aspect-ratio:1;border-radius:12px;border:2px solid transparent}
-.swatch.sel{border-color:var(--ink)}
+.swatches{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+.swatches .swatch{width:36px;height:36px;flex:none}
+.swatch{aspect-ratio:1;border-radius:50%;border:2px solid transparent;min-height:36px}
+.swatch.sel{outline:2px solid var(--gold);outline-offset:2px}
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 84px);transform:translateX(-50%) translateY(20px);background:rgba(43,38,32,.92);color:#f7f3ec;padding:11px 20px;border-radius:99px;font-size:14px;z-index:90;opacity:0;pointer-events:none;transition:.25s;max-width:88vw;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%)}
 /* ---------- 閱讀頁 ---------- */
 #reader{position:fixed;inset:0;z-index:40;display:none}
 #reader.open{display:block}
-#reader-scroll{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
-#reader-content{font-family:var(--serif);max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 28px) 22px calc(env(safe-area-inset-bottom) + 48px);line-height:1.9;word-break:break-word}
+#reader-scroll{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+#reader-content{touch-action:manipulation;-webkit-touch-callout:default;font-family:var(--serif);max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 28px) 22px calc(env(safe-area-inset-bottom) + 48px);line-height:1.9;word-break:break-word}
 #reader-content h1,#reader-content h2,#reader-content h3{line-height:1.5}
 #reader-content img{max-width:100%;height:auto}
 #reader-content p{margin:.7em 0;text-indent:2em}
@@ -130,7 +131,8 @@ mark.hl{border-radius:3px;padding:0 1px;color:inherit;cursor:pointer}
 .bar-row{display:flex;align-items:center;gap:6px}
 .bar-row .spacer{flex:1}
 #highlight-btn{font-weight:700}
-#highlight-btn.armed{background:var(--gold);color:#fff}
+#highlight-btn.armed{background:var(--gold);color:#fff;border:1px solid var(--gold)}
+#progress-line.armed{color:var(--gold)!important;font-weight:600;opacity:1}
 #color-row{display:none;justify-content:center;gap:12px;padding:4px 0}
 #color-row.open{display:flex}
 .color-dot{width:34px;height:34px;border-radius:50%;border:2px solid rgba(0,0,0,.15)}
@@ -345,13 +347,33 @@ let dbPromise=null;
 function openDB(){
   if(dbPromise)return dbPromise;
   dbPromise=new Promise((resolve,reject)=>{
-    const req=indexedDB.open("dian-zi-shu-yue-du-qi",1);
-    req.onupgradeneeded=()=>{
+    const req=indexedDB.open("dian-zi-shu-yue-du-qi",2);
+    req.onupgradeneeded=event=>{
       const db=req.result;
-      db.createObjectStore("books",{keyPath:"id"});
-      const bm=db.createObjectStore("bookmarks",{keyPath:"id"});bm.createIndex("bookId","bookId");
-      const hl=db.createObjectStore("highlights",{keyPath:"id"});hl.createIndex("bookId","bookId");
-      db.createObjectStore("settings",{keyPath:"key"});
+      if(event.oldVersion<1){
+        db.createObjectStore("books",{keyPath:"id"});
+        const bm=db.createObjectStore("bookmarks",{keyPath:"id"});bm.createIndex("bookId","bookId");
+        const hl=db.createObjectStore("highlights",{keyPath:"id"});hl.createIndex("bookId","bookId");
+        db.createObjectStore("settings",{keyPath:"key"});
+      }
+      if(event.oldVersion<2){
+        /* v2：EPUB/封面 Blob 分開存，避免每次儲存進度/改名/封面色都要重寫成個大 Blob
+           （iOS Safari 重覆 structured-clone 大 Blob 有機會失敗，令再開書/改色唔得） */
+        const files=db.createObjectStore("files",{keyPath:"id"});
+        const booksStore=req.transaction.objectStore("books");
+        const cursorReq=booksStore.openCursor();
+        cursorReq.onsuccess=()=>{
+          const cursor=cursorReq.result;
+          if(!cursor)return;
+          const b=cursor.value;
+          if(b.epubBlob||b.coverBlob||b.customCoverBlob){
+            files.put({id:b.id,epubBlob:b.epubBlob||null,coverBlob:b.coverBlob||null,customCoverBlob:b.customCoverBlob||null});
+            delete b.epubBlob;delete b.coverBlob;delete b.customCoverBlob;
+            cursor.update(b);
+          }
+          cursor.continue();
+        };
+      }
     };
     req.onsuccess=()=>resolve(req.result);
     req.onerror=()=>reject(req.error);
@@ -374,8 +396,19 @@ const dbDelete=(store,key)=>idb(store,"readwrite",os=>os.delete(key));
 async function dbByBook(store,bookId){
   const all=await dbGetAll(store);return all.filter(x=>x.bookId===bookId);
 }
+async function saveBook(book){
+  const {epubBlob,coverBlob,customCoverBlob,...meta}=book;
+  await dbPut("books",meta);
+  if(epubBlob!==undefined||coverBlob!==undefined||customCoverBlob!==undefined)
+    await dbPut("files",{id:book.id,epubBlob:epubBlob||null,coverBlob:coverBlob||null,customCoverBlob:customCoverBlob||null});
+}
+async function saveBookMeta(book){
+  const {epubBlob,coverBlob,customCoverBlob,...meta}=book;
+  await dbPut("books",meta);
+}
 async function deleteBookCascade(bookId){
   await dbDelete("books",bookId);
+  try{await dbDelete("files",bookId);}catch(e){}
   for(const b of await dbByBook("bookmarks",bookId))await dbDelete("bookmarks",b.id);
   for(const h of await dbByBook("highlights",bookId))await dbDelete("highlights",h.id);
 }
@@ -508,7 +541,18 @@ async function loadSettings(){
   for(const r of rows)if(r.key in settings)settings[r.key]=r.value;
 }
 async function saveSetting(key,value){settings[key]=value;await dbPut("settings",{key,value});}
-async function loadBooks(){books=await dbGetAll("books");}
+async function loadBooks(){
+  const metas=await dbGetAll("books");
+  let files=[];
+  try{files=await dbGetAll("files");}catch(e){}
+  const byId=new Map(files.map(f=>[f.id,f]));
+  books=metas.map(b=>{
+    const f=byId.get(b.id);
+    return {...b,epubBlob:b.epubBlob||(f&&f.epubBlob)||null,
+      coverBlob:b.coverBlob||(f&&f.coverBlob)||null,
+      customCoverBlob:b.customCoverBlob||(f&&f.customCoverBlob)||null};
+  });
+}
 function sortedBooks(){
   let list=books.slice();
   if(searchQuery){
@@ -520,17 +564,21 @@ function sortedBooks(){
   else list.sort((a,b)=>((b.lastReadAt||b.addedAt||0)-(a.lastReadAt||a.addedAt||0)));
   return list;
 }
-function coverHtml(book,mode){
+function usableCover(book){
   const blob=book.customCoverBlob||book.coverBlob;
+  return (blob&&blob.size>0)?blob:null;
+}
+function coverHtml(book,mode){
+  const blob=usableCover(book);
+  const plain=mode==="list"
+    ? '<div class="plain-cover"><div class="cover-title">'+esc(String(book.title||"書").trim().charAt(0)||"書")+"</div></div>"
+    : '<div class="plain-cover"><div class="cover-title">'+esc(book.title)+'</div>'+
+      '<div class="cover-author">'+esc(book.author||"")+"</div></div>";
   if(blob){
     const url=URL.createObjectURL(blob);coverUrls.push(url);
-    return '<img src="'+url+'" alt="">';
+    return plain+'<img src="'+url+'" alt="" onerror="this.remove()">';
   }
-  if(mode==="list"){
-    return '<div class="plain-cover"><div class="cover-title">'+esc(String(book.title||"書").trim().charAt(0)||"書")+"</div></div>";
-  }
-  return '<div class="plain-cover"><div class="cover-title">'+esc(book.title)+'</div>'+
-    '<div class="cover-author">'+esc(book.author||"")+"</div></div>";
+  return plain;
 }
 function progressPct(book){
   if(book.finishedAt)return 100;
@@ -543,7 +591,7 @@ function progressText(book){
   return "尚未開始";
 }
 function coverStyle(book){
-  return (book.customCoverBlob||book.coverBlob)?"":' style="background:'+(book.coverColor||hashColor(book.title))+'"';
+  return ' style="background:'+(book.coverColor||hashColor(book.title))+'"';
 }
 function renderShelf(){
   for(const u of coverUrls)URL.revokeObjectURL(u);coverUrls=[];
@@ -619,7 +667,7 @@ function openBookMenu(id){
     '<button class="menu-item" id="m-read">'+(b.finishedAt?"取消標記已閱讀":"標記為已閱讀")+"</button>"+
     '<button class="menu-item" id="m-cover-photo">新增封面（從相簿）</button>'+
     (b.customCoverBlob?'<button class="menu-item" id="m-cover-remove">移除自訂封面</button>':"")+
-    (!b.coverBlob&&!b.customCoverBlob?'<button class="menu-item" id="m-cover-color">封面顏色</button>':"")+
+    (!usableCover(b)?'<button class="menu-item" id="m-cover-color">更改封面顏色</button>':"")+
     '<button class="menu-item danger" id="m-remove">移除</button>');
   $("m-rename").onclick=()=>{
     openSheet("<h2>更改書名</h2>"+
@@ -632,26 +680,32 @@ function openBookMenu(id){
     $("rn-save").onclick=async()=>{
       const name=input.value.trim();
       if(!name){$("rename-error").style.display="block";return;}
-      b.title=name;await dbPut("books",b);closeSheet();renderShelf();toast("已更改書名");
+      b.title=name;await saveBookMeta(b);closeSheet();renderShelf();toast("已更改書名");
     };
   };
   $("m-read").onclick=async()=>{
     b.finishedAt=b.finishedAt?null:Date.now();
-    await dbPut("books",b);closeSheet();renderShelf();
+    await saveBookMeta(b);closeSheet();renderShelf();
     toast(b.finishedAt?"已標記為已閱讀":"已取消標記");
   };
   $("m-cover-photo").onclick=()=>{closeSheet();$("cover-input").click();};
   const rm=$("m-cover-remove");
-  if(rm)rm.onclick=async()=>{b.customCoverBlob=null;await dbPut("books",b);closeSheet();renderShelf();toast("已移除自訂封面");};
+  if(rm)rm.onclick=async()=>{b.customCoverBlob=null;await saveBook(b);closeSheet();renderShelf();toast("已移除自訂封面");};
   const cc=$("m-cover-color");
   if(cc)cc.onclick=()=>{
     const cur=b.coverColor||hashColor(b.title);
-    openSheet("<h2>封面顏色</h2><div class=\"swatches\">"+
+    openSheet("<h2>更改封面顏色</h2><div class=\"swatches\">"+
       COVER_COLORS.map(c=>'<button class="swatch'+(c===cur?" sel":"")+'" data-color="'+c+'" style="background:'+c+'" aria-label="封面顏色"></button>').join("")+
       '</div><div class="sheet-actions"><button class="btn" id="cc-cancel">取消</button></div>');
     $("cc-cancel").onclick=closeSheet;
     $("sheet").querySelectorAll("[data-color]").forEach(sw=>{
-      sw.onclick=async()=>{b.coverColor=sw.dataset.color;await dbPut("books",b);closeSheet();renderShelf();};
+      sw.onclick=async()=>{
+        b.coverColor=sw.dataset.color;
+        $("sheet").querySelectorAll("[data-color]").forEach(x=>x.classList.toggle("sel",x===sw));
+        renderShelf();
+        try{await saveBookMeta(b);toast("已更改封面顏色。");}
+        catch(err){toast("更改封面顏色失敗，請再試一次。");}
+      };
     });
   };
   $("m-remove").onclick=()=>{
@@ -664,7 +718,7 @@ $("cover-input").addEventListener("change",async e=>{
   const file=e.target.files[0];e.target.value="";
   if(!file||!menuBookId)return;
   const b=books.find(x=>x.id===menuBookId);if(!b)return;
-  b.customCoverBlob=file;await dbPut("books",b);renderShelf();toast("已更新封面");
+  b.customCoverBlob=file;await saveBook(b);renderShelf();toast("已更新封面");
 });
 /* ================= 新增書籍 ================= */
 $("add-btn").addEventListener("click",()=>$("epub-input").click());
@@ -678,7 +732,7 @@ $("epub-input").addEventListener("change",async e=>{
       const book={id:uid(),title:parsed.title,author:parsed.author,addedAt:Date.now(),lastReadAt:null,
         finishedAt:null,progress:{chapterIndex:0,scrollRatio:0,percent:0},
         coverBlob:parsed.coverBlob,coverColor:null,customCoverBlob:null,epubBlob:file,size:file.size};
-      await dbPut("books",book);added++;
+      await saveBook(book);added++;
     }catch(err){toast("《"+file.name+"》加入失敗："+err.message);}
   }
   if(added){await loadBooks();renderShelf();toast("已加入 "+added+" 本書");}
@@ -722,7 +776,7 @@ $("select-all").addEventListener("click",()=>{
   renderShelf();updateSelectBar();
 });
 $("select-read").addEventListener("click",async()=>{
-  for(const id of selected){const b=books.find(x=>x.id===id);if(b){b.finishedAt=Date.now();await dbPut("books",b);}}
+  for(const id of selected){const b=books.find(x=>x.id===id);if(b){b.finishedAt=Date.now();await saveBookMeta(b);}}
   toast("已標記 "+selected.size+" 本為已閱讀");exitSelecting();
 });
 $("select-remove").addEventListener("click",()=>{
@@ -860,7 +914,7 @@ $("backup-input").addEventListener("change",async e=>{
           const progress=mb.progress||{chapterIndex:mb.chapterIndex||0,
             scrollRatio:mb.chapterFraction||0,
             percent:mb.progressPct==null?0:(mb.progressPct>1?mb.progressPct/100:mb.progressPct)};
-          await dbPut("books",{id,title:mb.title,author:mb.author||"",language:mb.language||"",
+          await saveBook({id,title:mb.title,author:mb.author||"",language:mb.language||"",
             fileName:mb.fileName||null,addedAt:toMs(mb.addedAt)||Date.now(),
             lastReadAt:toMs(mb.lastReadAt),finishedAt:toMs(mb.finishedAt),
             progress,coverBlob,coverColor:mb.coverColor||null,customCoverBlob,
@@ -897,6 +951,7 @@ $("backup-input").addEventListener("change",async e=>{
 /* ================= 閱讀頁 ================= */
 let curBook=null,curParsed=null,curBlobUrls=[],curHighlights=[],curBookmarks=[];
 let barsVisible=true,scrollAccum=0,lastScrollTop=0,selectionArmed=false,activeHighlightId=null,saveTimer=null;
+let openingBook=false,rememberedSel=null,rememberTimer=null,lastHlColor=HL_COLORS[0].value,tapStart=null;
 function applyTheme(){
   const t=THEMES[settings.theme]||THEMES.paper;
   const r=$("reader");r.style.background=t.bg;r.style.color=t.ink;
@@ -913,45 +968,71 @@ function setBars(show){
   if(!show){$("settings-panel").classList.remove("open");$("color-row").classList.remove("open");}
 }
 async function openBook(id){
-  const book=books.find(b=>b.id===id);if(!book)return;
-  toast("正在開啟《"+book.title+"》…");
+  if(openingBook)return;
+  openingBook=true;
   try{
-    curParsed=await parseEpub(book.epubBlob);
-  }catch(err){toast("開啟失敗："+err.message);return;}
-  curBook=book;
-  book.lastReadAt=Date.now();await dbPut("books",book);
-  curHighlights=await dbByBook("highlights",id);
-  curBookmarks=await dbByBook("bookmarks",id);
-  for(const u of curBlobUrls)URL.revokeObjectURL(u);curBlobUrls=[];
-  const content=$("reader-content");content.innerHTML="";
-  for(let i=0;i<curParsed.spine.length;i++){
-    const sec=document.createElement("section");
-    sec.className="chapter";sec.dataset.chapter=i;
-    sec.innerHTML=await chapterHtml(curParsed,i,curBlobUrls);
-    content.appendChild(sec);
-  }
-  applyAllHighlights();
-  $("reader-title").textContent=book.title;
-  $("reader").classList.add("open");
-  document.body.style.overflow="hidden";
-  applyTheme();setBars(true);scrollAccum=0;
-  /* resume */
-  const prog=book.progress||{chapterIndex:0,scrollRatio:0};
-  requestAnimationFrame(()=>{
-    const sec=content.querySelector('[data-chapter="'+Math.min(prog.chapterIndex,curParsed.spine.length-1)+'"]');
-    const scroller=$("reader-scroll");
-    if(sec)scroller.scrollTop=sec.offsetTop+sec.offsetHeight*(prog.scrollRatio||0);
-    lastScrollTop=scroller.scrollTop;
-    updateProgress();
-  });
+    let book=books.find(b=>b.id===id);
+    if(!book){await loadBooks();book=books.find(b=>b.id===id);}
+    if(!book)return;
+    if(!book.epubBlob){await loadBooks();book=books.find(b=>b.id===id);}
+    if(!book||!book.epubBlob){toast("開啟失敗：找不到書籍檔案");return;}
+    toast("正在開啟《"+book.title+"》…");
+    const parsed=await parseEpub(book.epubBlob);
+    curBook=book;curParsed=parsed;
+    book.lastReadAt=Date.now();
+    try{await saveBookMeta(book);}catch(e){}
+    curHighlights=await dbByBook("highlights",id);
+    curBookmarks=await dbByBook("bookmarks",id);
+    for(const u of curBlobUrls)URL.revokeObjectURL(u);curBlobUrls=[];
+    clearRememberedSelection();
+    activeHighlightId=null;
+    $("drawer").classList.remove("open");
+    $("settings-panel").classList.remove("open");
+    $("color-row").classList.remove("open");
+    const content=$("reader-content");content.innerHTML="";
+    for(let i=0;i<curParsed.spine.length;i++){
+      const sec=document.createElement("section");
+      sec.className="chapter";sec.dataset.chapter=i;
+      sec.innerHTML=await chapterHtml(curParsed,i,curBlobUrls);
+      content.appendChild(sec);
+    }
+    applyAllHighlights();
+    $("reader-title").textContent=book.title;
+    $("reader").classList.add("open");
+    document.body.style.overflow="hidden";
+    applyTheme();setBars(true);scrollAccum=0;
+    const prog=book.progress||{chapterIndex:0,scrollRatio:0};
+    requestAnimationFrame(()=>{
+      const scroller=$("reader-scroll");
+      const sec=content.querySelector('section.chapter[data-chapter="'+Math.min(prog.chapterIndex||0,curParsed.spine.length-1)+'"]');
+      scroller.scrollTop=sec?sec.offsetTop+sec.offsetHeight*(prog.scrollRatio||0):0;
+      lastScrollTop=scroller.scrollTop;scrollAccum=0;
+      updateProgress();
+    });
+  }catch(err){
+    toast("開啟失敗："+(err&&err.message?err.message:err));
+    $("reader").classList.remove("open");
+    document.body.style.overflow="";
+    curBook=null;curParsed=null;
+  }finally{openingBook=false;}
 }
-function closeReader(){
-  saveProgress(true);
+async function closeReader(){
+  try{saveProgress(true);}catch(e){}
   $("reader").classList.remove("open");
   $("drawer").classList.remove("open");
+  $("settings-panel").classList.remove("open");
+  $("color-row").classList.remove("open");
   document.body.style.overflow="";
-  curBook=null;curParsed=null;
-  loadBooks().then(renderShelf);
+  clearRememberedSelection();
+  activeHighlightId=null;
+  const sel=window.getSelection();if(sel)sel.removeAllRanges();
+  $("reader-content").innerHTML="";
+  $("reader-scroll").scrollTop=0;
+  for(const u of curBlobUrls)URL.revokeObjectURL(u);curBlobUrls=[];
+  curBook=null;curParsed=null;curHighlights=[];curBookmarks=[];
+  barsVisible=true;$("reader").classList.remove("bars-hidden");
+  scrollAccum=0;lastScrollTop=0;
+  await loadBooks();renderShelf();
 }
 $("reader-back").innerHTML=icon("back");
 $("bookmark-add").innerHTML=icon("bookmark");
@@ -978,32 +1059,45 @@ function updateProgress(){
   const ratio=sec?Math.min(1,Math.max(0,(scroller.scrollTop-sec.offsetTop)/Math.max(1,sec.offsetHeight))):0;
   const percent=(idx+ratio)/curParsed.spine.length;
   curBook.progress={chapterIndex:idx,scrollRatio:ratio,percent};
-  $("progress-line").textContent=chapterLabel(idx)+" · "+Math.round(percent*100)+"%";
+  const pl=$("progress-line");
+  if(selectionArmed){pl.textContent="已選取 — 按「劃線」";pl.classList.add("armed");}
+  else{pl.textContent=chapterLabel(idx)+" · "+Math.round(percent*100)+"%";pl.classList.remove("armed");}
 }
 function saveProgress(now){
   if(!curBook)return;
   updateProgress();
   const book=curBook;
   clearTimeout(saveTimer);
-  if(now)dbPut("books",book);
-  else saveTimer=setTimeout(()=>dbPut("books",book),600);
+  if(now)saveBookMeta(book).catch(()=>{});
+  else saveTimer=setTimeout(()=>saveBookMeta(book).catch(()=>{}),600);
 }
 $("reader-scroll").addEventListener("scroll",()=>{
   const st=$("reader-scroll").scrollTop;
   const delta=Math.abs(st-lastScrollTop);lastScrollTop=st;
-  if(barsVisible&&!selectionArmed){
+  const panelOpen=$("drawer").classList.contains("open")||$("settings-panel").classList.contains("open")||$("color-row").classList.contains("open");
+  if(barsVisible&&!selectionArmed&&!rememberedSel&&!panelOpen){
     scrollAccum+=delta;
     if(scrollAccum>24){setBars(false);scrollAccum=0;}
   }
   saveProgress(false);
 },{passive:true});
+$("reader-content").addEventListener("pointerdown",e=>{
+  tapStart={x:e.clientX,y:e.clientY,t:Date.now()};
+},{passive:true});
 $("reader-content").addEventListener("click",e=>{
-  const link=e.target.closest("[data-chapter]");
+  /* 捲動拖曳後嘅 click 唔當撳 */
+  if(tapStart&&Date.now()-tapStart.t<1000&&Math.hypot(e.clientX-tapStart.x,e.clientY-tapStart.y)>12)return;
+  const link=e.target.closest("a[data-chapter]");
   if(link){gotoChapter(+link.dataset.chapter);return;}
+  if(e.target.closest("a[href],button,input,select,textarea"))return;
   const mark=e.target.closest("mark.hl");
   if(mark){activeHighlightId=mark.dataset.hlId;setBars(true);openColorRow();return;}
   const sel=window.getSelection();
   if(sel&&!sel.isCollapsed&&sel.toString().trim())return;
+  if(rememberedSel){clearRememberedSelection();if(sel)sel.removeAllRanges();updateProgress();return;}
+  if($("drawer").classList.contains("open")){$("drawer").classList.remove("open");return;}
+  if($("settings-panel").classList.contains("open")){$("settings-panel").classList.remove("open");return;}
+  if($("color-row").classList.contains("open")){$("color-row").classList.remove("open");return;}
   scrollAccum=0;setBars(!barsVisible);
 });
 function gotoChapter(idx){
@@ -1081,71 +1175,149 @@ function renderDrawer(){
       await deleteHighlight(el.dataset.hlDel);renderDrawer();});
   }
 }
-/* 劃線：先選取，後按按鈕 */
+/* 劃線：先選取，後按按鈕（記住選取，iOS 撳掣時選取會先摺疊） */
+function clearRememberedSelection(){
+  rememberedSel=null;selectionArmed=false;
+  clearTimeout(rememberTimer);
+  const btn=$("highlight-btn");
+  if(btn)btn.classList.remove("armed");
+  const pl=$("progress-line");
+  if(pl)pl.classList.remove("armed");
+}
+function captureSelection(){
+  const sel=window.getSelection();
+  if(!sel||sel.isCollapsed||!sel.rangeCount)return null;
+  const range=sel.getRangeAt(0);
+  const anchorEl=range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement;
+  const sec=anchorEl&&anchorEl.closest("section.chapter");
+  if(!sec||!$("reader-content").contains(sec))return null;
+  const endEl=range.endContainer.nodeType===1?range.endContainer:range.endContainer.parentElement;
+  if(!endEl||endEl.closest("section.chapter")!==sec)return null; /* 跨章唔接受 */
+  const raw=range.toString();
+  const text=raw.trim();
+  if(!text)return null;
+  const pre=document.createRange();
+  pre.selectNodeContents(sec);
+  pre.setEnd(range.startContainer,range.startOffset);
+  let startOffset=pre.toString().length;
+  startOffset+=raw.length-raw.trimStart().length;
+  return{text:text.slice(0,2000),chapterIndex:+sec.dataset.chapter,
+    startOffset,endOffset:startOffset+Math.min(text.length,2000),at:Date.now()};
+}
+let selDebounce=null;
 document.addEventListener("selectionchange",()=>{
   if(!curBook)return;
-  const sel=window.getSelection();
-  const text=sel?sel.toString().trim():"";
-  const inReader=sel&&sel.anchorNode&&$("reader-content").contains(sel.anchorNode);
-  selectionArmed=!!(text&&inReader);
-  const btn=$("highlight-btn");
-  btn.classList.toggle("armed",selectionArmed);
-  btn.textContent=selectionArmed?"已選取 — 按「劃線」":"劃線";
-  if(selectionArmed)setBars(true);
-});
-function applyHighlightToDom(hl){
-  const sec=$("reader-content").querySelector('[data-chapter="'+hl.chapterIndex+'"]');
-  if(!sec)return;
-  const walker=document.createTreeWalker(sec,NodeFilter.SHOW_TEXT);
-  let node;
-  while(node=walker.nextNode()){
-    const idx=node.nodeValue.indexOf(hl.text);
-    if(idx>=0&&!node.parentElement.closest("mark.hl")){
-      const range=document.createRange();
-      range.setStart(node,idx);range.setEnd(node,idx+hl.text.length);
-      const mark=document.createElement("mark");
-      mark.className="hl";mark.dataset.hlId=hl.id;mark.style.background=hl.color;
-      try{range.surroundContents(mark);}catch(e){}
-      return;
+  clearTimeout(selDebounce);
+  selDebounce=setTimeout(()=>{
+    const cap=captureSelection();
+    if(cap){
+      rememberedSel=cap;selectionArmed=true;
+      clearTimeout(rememberTimer);
+      $("highlight-btn").classList.add("armed");
+      setBars(true);updateProgress();
+    }else if(rememberedSel){
+      /* 選取摺疊（例如撳緊「劃線」掣）：保留記住嘅選取一段短時間 */
+      clearTimeout(rememberTimer);
+      rememberTimer=setTimeout(()=>{
+        if(rememberedSel&&Date.now()-rememberedSel.at>400){
+          clearRememberedSelection();updateProgress();
+        }
+      },1600);
     }
+  },120);
+});
+function wrapOffsets(sec,start,end,hl){
+  /* 以章節 textContent offset 定位，跨文字節點都得 */
+  const walker=document.createTreeWalker(sec,NodeFilter.SHOW_TEXT);
+  const nodes=[];let pos=0,node;
+  while(node=walker.nextNode()){
+    if(node.parentElement&&node.parentElement.closest("mark.hl")){pos+=node.nodeValue.length;continue;}
+    nodes.push({node,start:pos,end:pos+node.nodeValue.length});
+    pos+=node.nodeValue.length;
   }
+  let wrapped=false;
+  for(let i=nodes.length-1;i>=0;i--){
+    const n=nodes[i];
+    const a=Math.max(start,n.start),b=Math.min(end,n.end);
+    if(a>=b)continue;
+    const range=document.createRange();
+    range.setStart(n.node,a-n.start);
+    range.setEnd(n.node,b-n.start);
+    const mark=document.createElement("mark");
+    mark.className="hl";mark.dataset.hlId=hl.id;mark.style.background=hl.color;
+    try{range.surroundContents(mark);wrapped=true;}catch(e){}
+  }
+  return wrapped;
+}
+function applyHighlightToDom(hl){
+  const sec=$("reader-content").querySelector('section.chapter[data-chapter="'+hl.chapterIndex+'"]');
+  if(!sec||!hl.text)return;
+  if(sec.querySelector('mark.hl[data-hl-id="'+hl.id+'"]'))return;
+  const full=sec.textContent||"";
+  let start=hl.startOffset,end=hl.endOffset;
+  if(!(start>=0&&end>start&&full.slice(start,end)===hl.text)){
+    const idx=full.indexOf(hl.text);
+    if(idx<0)return;
+    start=idx;end=idx+hl.text.length;
+    hl.startOffset=start;hl.endOffset=end;
+  }
+  wrapOffsets(sec,start,end,hl);
 }
 function applyAllHighlights(){for(const hl of curHighlights)applyHighlightToDom(hl);}
-$("highlight-btn").addEventListener("click",async()=>{
-  const sel=window.getSelection();
-  const text=sel?sel.toString().trim():"";
-  if(!text||!curBook){toast("請先選取文字，再按「劃線」");return;}
-  let chapterIndex=currentChapter();
-  const anchor=sel.anchorNode&&sel.anchorNode.parentElement;
-  const sec=anchor&&anchor.closest("section.chapter");
-  if(sec)chapterIndex=+sec.dataset.chapter;
-  const hl={id:uid(),bookId:curBook.id,chapterIndex,text,color:HL_COLORS[0].value,createdAt:Date.now()};
-  await dbPut("highlights",hl);curHighlights.push(hl);
+async function createHighlightFromSelection(){
+  const cap=captureSelection()||rememberedSel;
+  if(!cap||!curBook){toast("先長按選取文字，再按「劃線」就可以 highlight。");return;}
+  const hl={id:uid(),bookId:curBook.id,chapterIndex:cap.chapterIndex,
+    startOffset:cap.startOffset,endOffset:cap.endOffset,text:cap.text,
+    color:lastHlColor,createdAt:Date.now()};
+  try{await dbPut("highlights",hl);}
+  catch(err){toast("劃線失敗，請再試一次。");return;}
+  curHighlights.push(hl);
   applyHighlightToDom(hl);
   activeHighlightId=hl.id;
-  sel.removeAllRanges();selectionArmed=false;
-  $("highlight-btn").classList.remove("armed");$("highlight-btn").textContent="劃線";
-  openColorRow();toast("已劃線，可揀顏色");
+  const sel=window.getSelection();if(sel)sel.removeAllRanges();
+  clearRememberedSelection();
+  setBars(true);openColorRow();updateProgress();
+  toast("已劃線，可揀顏色");
+}
+$("highlight-btn").addEventListener("pointerdown",e=>{
+  /* 撳掣一刻先捕捉選取，避免 iOS 先摺疊選取先至 click */
+  const cap=captureSelection();
+  if(cap)rememberedSel=cap;
+  e.preventDefault();
+});
+$("highlight-btn").addEventListener("click",e=>{
+  e.preventDefault();e.stopPropagation();
+  createHighlightFromSelection();
 });
 function openColorRow(){
   const row=$("color-row");
-  row.innerHTML=HL_COLORS.map(c=>'<button class="color-dot" data-hl-color="'+c.value+'" style="background:'+c.value+'" aria-label="'+c.name+'色"></button>').join("")+
-    '<button class="bar-btn" id="hl-delete">刪除劃線</button>';
+  const cur=curHighlights.find(x=>x.id===activeHighlightId);
+  row.innerHTML='<span style="font-size:14px;opacity:.75;align-self:center">'+(cur?"劃線顏色":"已劃線")+'</span>'+
+    HL_COLORS.map(c=>'<button class="color-dot" data-hl-color="'+c.value+'" style="background:'+c.value+
+      (cur&&cur.color===c.value?';outline:2px solid var(--gold);outline-offset:2px':'')+
+      '" aria-label="'+c.name+'色"></button>').join("")+
+    '<button class="bar-btn" id="hl-delete" style="color:#b3382c">刪除</button>'+
+    '<button class="bar-btn" id="hl-done" style="background:var(--gold);color:#fff;font-weight:600">完成</button>';
   row.classList.add("open");
   row.querySelectorAll("[data-hl-color]").forEach(dot=>{
     dot.onclick=async()=>{
       const hl=curHighlights.find(x=>x.id===activeHighlightId);if(!hl)return;
-      hl.color=dot.dataset.hlColor;await dbPut("highlights",hl);
+      hl.color=dot.dataset.hlColor;lastHlColor=hl.color;
+      try{await dbPut("highlights",hl);}catch(e){}
       document.querySelectorAll('mark.hl[data-hl-id="'+hl.id+'"]').forEach(m=>m.style.background=hl.color);
+      openColorRow();
     };
   });
   $("hl-delete").onclick=async()=>{await deleteHighlight(activeHighlightId);row.classList.remove("open");};
+  $("hl-done").onclick=()=>row.classList.remove("open");
 }
 async function deleteHighlight(id){
   await dbDelete("highlights",id);
   curHighlights=curHighlights.filter(x=>x.id!==id);
   document.querySelectorAll('mark.hl[data-hl-id="'+id+'"]').forEach(m=>{
     m.replaceWith(document.createTextNode(m.textContent));});
+  $("reader-content").normalize();
   toast("已刪除劃線");
 }
 /* ================= 啟動 ================= */
