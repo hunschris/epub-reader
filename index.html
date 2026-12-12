@@ -277,6 +277,9 @@ async function inflateRaw(bytes){
   const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
+function normZipPath(name){
+  return String(name==null?"":name).trim().replace(/\\/g,"/").replace(/^\/+/,"").replace(/^(\.\/)+/,"").replace(/\/{2,}/g,"/");
+}
 async function readZip(blob){
   const buf=new Uint8Array(await blob.arrayBuffer());
   const dv=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);
@@ -291,12 +294,15 @@ async function readZip(blob){
     const compSize=dv.getUint32(off+20,true);
     const nameLen=dv.getUint16(off+28,true),extraLen=dv.getUint16(off+30,true),commentLen=dv.getUint16(off+32,true);
     const localOff=dv.getUint32(off+42,true);
-    const name=new TextDecoder().decode(buf.subarray(off+46,off+46+nameLen));
+    const name=normZipPath(new TextDecoder().decode(buf.subarray(off+46,off+46+nameLen)));
     entries.set(name,{method,compSize,localOff});
     off+=46+nameLen+extraLen+commentLen;
   }
   async function extract(name){
-    const e=entries.get(name);if(!e)return null;
+    let e=entries.get(normZipPath(name));
+    if(!e){const base=normZipPath(name).split("/").pop();
+      for(const[k,v]of entries)if(k.split("/").pop()===base){e=v;break;}}
+    if(!e)return null;
     const lNameLen=dv.getUint16(e.localOff+26,true),lExtraLen=dv.getUint16(e.localOff+28,true);
     const start=e.localOff+30+lNameLen+lExtraLen;
     const comp=buf.subarray(start,start+e.compSize);
@@ -747,14 +753,28 @@ async function buildBackup(){
       files.push({name:coverPath,data:new Uint8Array(await b.coverBlob.arrayBuffer())});}
     if(b.customCoverBlob){customCoverPath="covers/"+n+"-custom."+extOf(b.customCoverBlob);
       files.push({name:customCoverPath,data:new Uint8Array(await b.customCoverBlob.arrayBuffer())});}
-    manifestBooks.push({id:b.id,title:b.title,author:b.author||"",addedAt:b.addedAt,lastReadAt:b.lastReadAt,
-      finishedAt:b.finishedAt,progress:b.progress,coverColor:b.coverColor||null,size:b.size||0,
-      epub:epubPath,cover:coverPath,customCover:customCoverPath,
-      bookmarks:allBookmarks.filter(x=>x.bookId===b.id).map(({id,chapterIndex,scrollRatio,label,createdAt})=>({id,chapterIndex,scrollRatio,label,createdAt})),
-      highlights:allHighlights.filter(x=>x.bookId===b.id).map(({id,chapterIndex,text,color,createdAt})=>({id,chapterIndex,text,color,createdAt}))});
+    const prog=b.progress||{chapterIndex:0,scrollRatio:0,percent:0};
+    const iso=v=>v?new Date(v).toISOString():null;
+    const colorName={"#fde68a":"yellow","#bbf7d0":"green","#fbcfe8":"pink","#bfdbfe":"blue","#ddd6fe":"purple"};
+    manifestBooks.push({id:b.id,title:b.title,author:b.author||"",language:b.language||"",
+      fileName:b.fileName||(b.title+".epub"),coverColor:b.coverColor||null,
+      chapterIndex:prog.chapterIndex||0,chapterFraction:prog.scrollRatio||0,
+      progressPct:Math.round((prog.percent||0)*1000)/10,
+      finishedAt:iso(b.finishedAt),addedAt:iso(b.addedAt),lastReadAt:iso(b.lastReadAt),
+      file:epubPath,
+      epubCover:coverPath?{path:coverPath,mimeType:b.coverBlob.type||"image/jpeg"}:null,
+      customCover:customCoverPath?{path:customCoverPath,mimeType:b.customCoverBlob.type||"image/jpeg"}:null,
+      progress:prog,size:b.size||0,epub:epubPath,cover:coverPath,
+      bookmarks:allBookmarks.filter(x=>x.bookId===b.id).map(x=>({id:x.id,chapterIndex:x.chapterIndex,
+        chapterFraction:x.scrollRatio||0,chapterTitle:x.label||"",excerpt:x.excerpt||"",createdAt:iso(x.createdAt)})),
+      highlights:allHighlights.filter(x=>x.bookId===b.id).map(x=>({id:x.id,chapterIndex:x.chapterIndex,
+        startOffset:x.startOffset||0,endOffset:x.endOffset||0,
+        color:colorName[x.color]||x.color||"yellow",text:x.text,createdAt:iso(x.createdAt)}))});
   }
   const manifest={format:"dian-zi-shu-yue-du-qi-backup",version:1,exportedAt:new Date().toISOString(),
-    settings:{viewMode:settings.viewMode,sort:settings.sort,fontSize:settings.fontSize,theme:settings.theme},
+    settings:{fontSize:settings.fontSize,theme:settings.theme,
+      sortOrder:{recent:"recentRead",added:"recentAdded",name:"title"}[settings.sort]||"recentRead",
+      viewMode:settings.viewMode,sort:settings.sort},
     books:manifestBooks};
   files.unshift({name:"manifest.json",data:new TextEncoder().encode(JSON.stringify(manifest,null,2))});
   return writeZip(files);
@@ -808,33 +828,67 @@ $("backup-input").addEventListener("change",async e=>{
     const doRestore=async(replace)=>{
       closeSheet();toast("正在還原…");
       const oldIds=books.map(b=>b.id);
-      const newIds=[];
-      for(const mb of list){
-        const epubBytes=await zip.extract(mb.epub);
-        if(!epubBytes)throw new Error("備份缺少書籍檔案："+mb.title);
-        let coverBlob=null,customCoverBlob=null;
-        if(mb.cover){const cb=await zip.extract(mb.cover);
-          if(cb)coverBlob=new Blob([cb],{type:"image/"+(mb.cover.endsWith(".png")?"png":"jpeg")});}
-        if(mb.customCover){const cb=await zip.extract(mb.customCover);
-          if(cb)customCoverBlob=new Blob([cb],{type:"image/"+(mb.customCover.endsWith(".png")?"png":"jpeg")});}
-        const id=replace||!oldIds.includes(mb.id)?(mb.id||uid()):uid();
-        newIds.push(id);
-        await dbPut("books",{id,title:mb.title,author:mb.author||"",addedAt:mb.addedAt||Date.now(),
-          lastReadAt:mb.lastReadAt||null,finishedAt:mb.finishedAt||null,
-          progress:mb.progress||{chapterIndex:0,scrollRatio:0,percent:0},
-          coverBlob,coverColor:mb.coverColor||null,customCoverBlob,
-          epubBlob:new Blob([epubBytes],{type:"application/epub+zip"}),size:mb.size||epubBytes.length});
-        for(const bm of mb.bookmarks||[])
-          await dbPut("bookmarks",{id:replace?bm.id:uid(),bookId:id,chapterIndex:bm.chapterIndex,scrollRatio:bm.scrollRatio,label:bm.label,createdAt:bm.createdAt});
-        for(const hl of mb.highlights||[])
-          await dbPut("highlights",{id:replace?hl.id:uid(),bookId:id,chapterIndex:hl.chapterIndex,text:hl.text,color:hl.color,createdAt:hl.createdAt});
+      const newIds=[];const failures=[];let restored=0;
+      const toMs=v=>{if(v==null)return null;const n=typeof v==="number"?v:Date.parse(v);return isNaN(n)?null:n;};
+      const pathOf=v=>typeof v==="string"?v:(v&&v.path)||null;
+      const mimeOf=(v,path)=>((v&&v.mimeType)||(path&&path.endsWith(".png")?"image/png":path&&path.endsWith(".webp")?"image/webp":path&&path.endsWith(".gif")?"image/gif":"image/jpeg"));
+      const colorHex={yellow:"#fde68a",green:"#bbf7d0",pink:"#fbcfe8",blue:"#bfdbfe",purple:"#ddd6fe"};
+      async function extractAny(candidates){
+        for(const c of candidates){if(!c)continue;const b=await zip.extract(c);if(b)return b;}
+        return null;
+      }
+      async function extractCover(v,kind,n){
+        const path=pathOf(v);
+        let bytes=await extractAny([path]);
+        if(!bytes){const prefix="covers/"+n+"-"+kind+".";
+          const hit=zip.names.find(x=>normZipPath(x).startsWith(prefix));
+          if(hit)bytes=await zip.extract(hit);}
+        return bytes?new Blob([bytes],{type:mimeOf(v,path)}):null;
+      }
+      for(let i=0;i<list.length;i++){
+        const mb=list[i];const n=i+1;
+        try{
+          const fileField=pathOf(mb.file)||mb.epub||mb.epubPath||mb.path||null;
+          const epubBytes=await extractAny([fileField,"books/"+n+".epub",
+            fileField?fileField.split("/").pop():null]);
+          if(!epubBytes)throw new Error("備份缺少書籍檔案："+mb.title);
+          let coverBlob=null,customCoverBlob=null;
+          try{coverBlob=await extractCover(mb.epubCover||mb.cover,"epub",n);}catch(e){}
+          try{customCoverBlob=await extractCover(mb.customCover,"custom",n);}catch(e){}
+          const id=replace||!oldIds.includes(mb.id)?(mb.id||uid()):uid();
+          newIds.push(id);
+          const progress=mb.progress||{chapterIndex:mb.chapterIndex||0,
+            scrollRatio:mb.chapterFraction||0,
+            percent:mb.progressPct==null?0:(mb.progressPct>1?mb.progressPct/100:mb.progressPct)};
+          await dbPut("books",{id,title:mb.title,author:mb.author||"",language:mb.language||"",
+            fileName:mb.fileName||null,addedAt:toMs(mb.addedAt)||Date.now(),
+            lastReadAt:toMs(mb.lastReadAt),finishedAt:toMs(mb.finishedAt),
+            progress,coverBlob,coverColor:mb.coverColor||null,customCoverBlob,
+            epubBlob:new Blob([epubBytes],{type:"application/epub+zip"}),size:mb.size||epubBytes.length});
+          for(const bm of mb.bookmarks||[])
+            await dbPut("bookmarks",{id:replace&&bm.id?bm.id:uid(),bookId:id,chapterIndex:bm.chapterIndex||0,
+              scrollRatio:bm.scrollRatio!=null?bm.scrollRatio:(bm.chapterFraction||0),
+              label:bm.label||bm.chapterTitle||"",excerpt:bm.excerpt||"",createdAt:toMs(bm.createdAt)||Date.now()});
+          for(const hl of mb.highlights||[])
+            await dbPut("highlights",{id:replace&&hl.id?hl.id:uid(),bookId:id,chapterIndex:hl.chapterIndex||0,
+              startOffset:hl.startOffset||0,endOffset:hl.endOffset||0,text:hl.text||"",
+              color:colorHex[hl.color]||hl.color||"#fde68a",createdAt:toMs(hl.createdAt)||Date.now()});
+          restored++;
+        }catch(err){failures.push(mb.title||("第 "+n+" 本書"));}
       }
       if(manifest.settings){
+        const ms=manifest.settings;
+        const sortMap={recentRead:"recent",recentAdded:"added",title:"name"};
+        const mapped={viewMode:ms.viewMode,fontSize:ms.fontSize,theme:ms.theme,
+          sort:ms.sort||sortMap[ms.sortOrder]};
         for(const k of["viewMode","sort","fontSize","theme"])
-          if(k in manifest.settings)await saveSetting(k,manifest.settings[k]);
+          if(mapped[k]!=null)await saveSetting(k,mapped[k]);
       }
-      if(replace)for(const id of oldIds)if(!newIds.includes(id))await deleteBookCascade(id);
-      await loadBooks();renderShelf();toast("已還原 "+list.length+" 本書");
+      if(replace&&!failures.length&&restored>0)
+        for(const id of oldIds)if(!newIds.includes(id))await deleteBookCascade(id);
+      await loadBooks();renderShelf();
+      if(failures.length)toast("已還原 "+restored+" 本書；"+failures.length+" 本失敗：《"+failures.join("》《")+"》");
+      else toast("已還原 "+restored+" 本書");
     };
     $("rs-add").onclick=()=>doRestore(false).catch(err=>toast("還原失敗："+err.message));
     $("rs-replace").onclick=()=>doRestore(true).catch(err=>toast("還原失敗："+err.message));
