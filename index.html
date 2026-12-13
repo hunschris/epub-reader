@@ -35,6 +35,8 @@ header.shelf-head{position:sticky;top:0;z-index:20;background:var(--bar);backdro
 #search-input{flex:1;padding:10px 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:16px;color:var(--text)}
 .sort-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-top:12px;padding:6px 0 4px;font-size:14px;color:var(--dim)}
 body.selecting .sort-row{display:none}
+.book-count{font-size:13px;color:var(--dim);margin-top:6px;padding-left:2px}
+body.selecting .book-count{display:none}
 .sort-label{font-size:14px;color:var(--dim)}
 .sort-seg{display:flex;background:var(--surface);box-shadow:0 0 0 1px var(--border);border-radius:999px;padding:4px}
 .sort-seg button{padding:6px 12px;font-size:14px;border-radius:999px;color:var(--dim);min-height:32px}
@@ -197,6 +199,7 @@ mark.hl{border-radius:3px;padding:0 1px;color:inherit;cursor:pointer}
         <button type="button" data-sort="name">名稱</button>
       </div>
     </div>
+    <div class="book-count" id="book-count"></div>
   </header>
   <main id="shelf"></main>
 </div>
@@ -636,6 +639,8 @@ function renderShelf(){
   $("view-toggle").innerHTML=icon(settings.viewMode==="grid"?"grid":"list");
   $("view-toggle").setAttribute("aria-label",settings.viewMode==="grid"?"切換至清單顯示":"切換至大圖示顯示");
   document.querySelectorAll(".sort-seg button").forEach(b=>b.classList.toggle("sel",b.dataset.sort===settings.sort));
+  const readCount=books.filter(b=>b.finishedAt).length;
+  $("book-count").textContent="全部書籍 "+books.length+" 本，已閱讀 "+readCount+" 本";
   const list=sortedBooks();
   const shelf=$("shelf");
   if(!list.length){
@@ -897,11 +902,15 @@ function exitSelecting(){selecting=false;selected.clear();document.body.classLis
 function updateSelectBar(){
   $("select-count").textContent="已選 "+selected.size+" 本";
   $("select-read").disabled=!selected.size;$("select-remove").disabled=!selected.size;
+  const readCount=books.filter(b=>b.finishedAt).length;
+  $("book-count").textContent="全部書籍 "+books.length+" 本，已閱讀 "+readCount+" 本";
   const list=sortedBooks();
   $("select-all").textContent=(list.length&&list.every(b=>selected.has(b.id)))?"取消全選":"全選";
 }
 $("select-cancel").addEventListener("click",exitSelecting);
 $("select-all").addEventListener("click",()=>{
+  const readCount=books.filter(b=>b.finishedAt).length;
+  $("book-count").textContent="全部書籍 "+books.length+" 本，已閱讀 "+readCount+" 本";
   const list=sortedBooks();
   if(list.length&&list.every(b=>selected.has(b.id)))selected.clear();
   else list.forEach(b=>selected.add(b.id));
