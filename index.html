@@ -416,8 +416,14 @@ async function dbByBook(store,bookId){
 async function saveBook(book){
   const {epubBlob,coverBlob,customCoverBlob,...meta}=book;
   await dbPut("books",meta);
-  if(epubBlob!==undefined||coverBlob!==undefined||customCoverBlob!==undefined)
-    await dbPut("files",{id:book.id,epubBlob:epubBlob||null,coverBlob:coverBlob||null,customCoverBlob:customCoverBlob||null});
+  if(epubBlob!==undefined||coverBlob!==undefined||customCoverBlob!==undefined){
+    let existing=null;
+    try{existing=await idb("files","readonly",os=>os.get(book.id));}catch(e){}
+    await dbPut("files",{id:book.id,
+      epubBlob:epubBlob||(existing&&existing.epubBlob)||null,
+      coverBlob:coverBlob||(existing&&existing.coverBlob)||null,
+      customCoverBlob:customCoverBlob!==undefined?customCoverBlob:((existing&&existing.customCoverBlob)||null)});
+  }
 }
 async function saveBookMeta(book){
   const {epubBlob,coverBlob,customCoverBlob,...meta}=book;
@@ -622,11 +628,10 @@ function coverHtml(book,mode){
   return plain;
 }
 function progressPct(book){
-  if(book.finishedAt)return 100;
   return Math.max(0,Math.min(100,((book.progress&&book.progress.percent)||0)*100));
 }
 function progressText(book){
-  if(book.finishedAt)return ""; /* 已閱讀只顯示綠色徽章，下面唔重複文字 */
+  if(book.finishedAt)return "已閱讀";
   const pct=progressPct(book);
   if(pct>0)return "已讀 "+(Math.round(pct*10)/10).toString().replace(/\.0$/,"")+"%";
   return "尚未開始";
@@ -665,7 +670,6 @@ function renderShelf(){
       const pct=progressPct(b);
       return '<div class="book-card'+(selected.has(b.id)?" selected":"")+'" data-id="'+b.id+'">'+
         '<div class="cover"'+coverStyle(b)+'>'+coverHtml(b,"grid")+
-        (b.finishedAt?'<span class="badge-read">已閱讀</span>':"")+
         '<span class="select-check">✓</span></div>'+
         '<div class="card-body"><div class="book-title">'+esc(b.title)+"</div>"+
         '<div class="book-author">'+esc(b.author||"作者不詳")+"</div></div>"+
@@ -681,7 +685,6 @@ function renderShelf(){
         '<div class="list-main"><span class="select-check">✓</span>'+
         '<div class="cover"'+coverStyle(b)+'>'+coverHtml(b,"list")+"</div>"+
         '<div class="list-info"><div class="book-title">'+esc(b.title)+"</div>"+
-        (b.finishedAt?'<span class="badge-read">已閱讀</span>':"")+
         '<div class="book-author">'+esc(b.author||"作者不詳")+"</div>"+
         '<div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div>'+
         (progressText(b)?'<div class="book-meta">'+progressText(b)+"</div>":"")+"</div></div>"+
@@ -841,7 +844,19 @@ $("cover-input").addEventListener("change",async e=>{
   const file=e.target.files[0];e.target.value="";
   if(!file||!menuBookId)return;
   const b=books.find(x=>x.id===menuBookId);if(!b)return;
-  b.customCoverBlob=file;await saveBook(b);renderShelf();toast("已更新封面");
+  try{
+    const bmp=await createImageBitmap(file);
+    const scale=Math.min(1,800/Math.max(bmp.width,bmp.height));
+    const cv=document.createElement("canvas");
+    cv.width=Math.max(1,Math.round(bmp.width*scale));cv.height=Math.max(1,Math.round(bmp.height*scale));
+    cv.getContext("2d").drawImage(bmp,0,0,cv.width,cv.height);
+    const blob=await new Promise(r=>cv.toBlob(r,"image/jpeg",0.85));
+    if(!blob)throw new Error("無法處理圖片");
+    b.customCoverBlob=blob;
+  }catch(err){
+    b.customCoverBlob=new Blob([await file.arrayBuffer()],{type:file.type||"image/jpeg"});
+  }
+  await saveBook(b);renderShelf();toast("已更新封面");
 });
 /* ================= 新增書籍 ================= */
 $("add-btn").addEventListener("click",()=>$("epub-input").click());
