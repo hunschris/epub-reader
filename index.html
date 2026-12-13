@@ -62,6 +62,7 @@ body.selecting .book-card .badge-read{display:none}
 .card-foot .progress-wrap{flex:1;padding-bottom:4px;min-width:0}
 .progress-track{height:4px;background:var(--border);border-radius:999px;overflow:hidden}
 .progress-fill{height:100%;background:var(--gold);border-radius:999px}
+.progress-fill.finished{background:#2e7d5b}
 .book-title{font-family:var(--serif);font-size:15px;font-weight:600;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .book-author{font-size:12px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .book-meta{font-size:12px;color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -674,7 +675,7 @@ function renderShelf(){
         '<div class="card-body"><div class="book-title">'+esc(b.title)+"</div>"+
         '<div class="book-author">'+esc(b.author||"作者不詳")+"</div></div>"+
         '<div class="card-foot"><div class="progress-wrap">'+
-        '<div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div>'+
+        '<div class="progress-track"><div class="progress-fill'+(b.finishedAt?" finished":"")+'" style="width:'+(b.finishedAt?100:pct)+'%"></div></div>'+
         (progressText(b)?'<div class="book-meta">'+progressText(b)+"</div>":"")+"</div>"+
         '<button class="dots-btn" data-menu="'+b.id+'" aria-label="其他選項">…</button></div></div>';
     }).join("")+"</div>";
@@ -686,7 +687,7 @@ function renderShelf(){
         '<div class="cover"'+coverStyle(b)+'>'+coverHtml(b,"list")+"</div>"+
         '<div class="list-info"><div class="book-title">'+esc(b.title)+"</div>"+
         '<div class="book-author">'+esc(b.author||"作者不詳")+"</div>"+
-        '<div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div>'+
+        '<div class="progress-track"><div class="progress-fill'+(b.finishedAt?" finished":"")+'" style="width:'+(b.finishedAt?100:pct)+'%"></div></div>'+
         (progressText(b)?'<div class="book-meta">'+progressText(b)+"</div>":"")+"</div></div>"+
         '<button class="list-dots" data-menu="'+b.id+'" aria-label="其他選項">…</button></div>';
     }).join("")+"</div>";
@@ -815,7 +816,7 @@ function openBookMenu(id){
   };
   $("m-cover-photo").onclick=()=>{closeSheet();$("cover-input").click();};
   const rm=$("m-cover-remove");
-  if(rm)rm.onclick=async()=>{b.customCoverBlob=null;await saveBook(b);closeSheet();renderShelf();toast("已移除自訂封面");};
+  if(rm)rm.onclick=async()=>{b.customCoverBlob=null;await saveBook(b);await loadBooks();closeSheet();renderShelf();toast("已移除自訂封面");};
   const cc=$("m-cover-color");
   if(cc)cc.onclick=()=>{
     const cur=b.coverColor||hashColor(b.title);
@@ -856,7 +857,7 @@ $("cover-input").addEventListener("change",async e=>{
   }catch(err){
     b.customCoverBlob=new Blob([await file.arrayBuffer()],{type:file.type||"image/jpeg"});
   }
-  await saveBook(b);renderShelf();toast("已更新封面");
+  await saveBook(b);await loadBooks();renderShelf();toast("已更新封面");
 });
 /* ================= 新增書籍 ================= */
 $("add-btn").addEventListener("click",()=>$("epub-input").click());
@@ -1141,7 +1142,13 @@ async function openBook(id){
     if(!book.epubBlob){await loadBooks();book=books.find(b=>b.id===id);}
     if(!book||!book.epubBlob){toast("開啟失敗：找不到書籍檔案");return;}
     toast("正在開啟《"+book.title+"》…");
-    const parsed=await parseEpub(book.epubBlob);
+    let parsed;
+    try{parsed=await parseEpub(book.epubBlob);}
+    catch(e1){
+      await loadBooks();book=books.find(b=>b.id===id);
+      if(!book||!book.epubBlob)throw e1;
+      parsed=await parseEpub(book.epubBlob);
+    }
     curBook=book;curParsed=parsed;
     book.lastReadAt=Date.now();
     try{await saveBookMeta(book);}catch(e){}
