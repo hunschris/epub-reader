@@ -1466,7 +1466,11 @@ function applyHighlightToDom(hl){
 function applyAllHighlights(){for(const hl of curHighlights)applyHighlightToDom(hl);}
 async function createHighlightFromSelection(){
   const cap=captureSelection()||rememberedSel;
-  if(!cap||!curBook){toast("先長按選取文字，再按「劃線」就可以 highlight。");return;}
+  if(!cap||!curBook){
+    if(curBook&&curHighlights.length)openDrawer("highlights");
+    else toast("先長按選取文字，再按「劃線」就可以 highlight。");
+    return;
+  }
   const hl={id:uid(),bookId:curBook.id,chapterIndex:cap.chapterIndex,
     startOffset:cap.startOffset,endOffset:cap.endOffset,text:cap.text,
     color:lastHlColor,createdAt:Date.now()};
