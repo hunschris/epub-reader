@@ -1437,8 +1437,12 @@ function readerLineHeightPx(){
   return (settings.fontSize||20)*(settings.lineHeight||1.9);
 }
 function readerInsets(){
-  const pad=parseFloat(getComputedStyle($("reader-content")).paddingTop);
-  return {top:isFinite(pad)?Math.round(pad):28,bottom:24};
+  const cs=getComputedStyle($("reader-content"));
+  const padTop=parseFloat(cs.paddingTop),padBottom=parseFloat(cs.paddingBottom);
+  /* paddingBottom = safe-area-inset-bottom + 48；可用範圍底部要留
+     safe-area（home indicator）+ 24 頁邊距，文字唔好貼住最底 */
+  return {top:isFinite(padTop)?Math.round(padTop):28,
+    bottom:isFinite(padBottom)?Math.max(24,Math.round(padBottom)-24):24};
 }
 function collectReaderLines(from,to){
   const scroller=$("reader-scroll"),content=$("reader-content");
@@ -1501,18 +1505,20 @@ function updateTapMasks(){
   const scroller=$("reader-scroll"),H=scroller.clientHeight,st=scroller.scrollTop;
   const lh=readerLineHeightPx(),inset=readerInsets();
   const lines=collectReaderLines(st-lh,st+H+lh);
-  let topCross=0,bottomCross=0,crossInset=false,crossUsable=false;
+  /* 遮罩至少係固定頁邊距（底部含 safe-area）；有行跨越可用範圍邊界，
+     就伸延遮罩遮晒成行。舊算法只計跨越螢幕邊嗰行，行跨可用範圍但
+     未到螢幕邊時遮罩高度變 0，最底半行就咁露咗出嚟 */
+  let topH=inset.top,bottomH=inset.bottom;
   for(const l of lines){
     if(l.bottom-l.top>lh*1.6)continue; /* 高圖片唔遮，照捲動睇 */
     const rt=l.top-st,rb=l.bottom-st;
-    if(rt<0&&rb>0)topCross=Math.max(topCross,rb);
-    if(rt<H&&rb>H)bottomCross=Math.max(bottomCross,H-rt);
-    if(rt<inset.top&&rb>inset.top)crossInset=true;
-    if(rt<H-inset.bottom&&rb>H-inset.bottom)crossUsable=true;
+    /* 頂部：行頂喺頁邊距入面（容許 2px 對齊誤差）而行底伸出嚟，
+       遮到行底，唔好剩返半行喺遮罩下面 */
+    if(rt<inset.top-2&&rb>topH)topH=Math.min(rb,inset.top+lh*1.6);
+    /* 底部：行底超出可用範圍（容許 2px）而行頂仲喺畫面入面，
+       由行頂遮到最底，下一行半行都唔會喺最底露出 */
+    if(rb>H-inset.bottom+2&&rt<H)bottomH=Math.max(bottomH,H-rt);
   }
-  /* 已對齊頁面：遮罩做固定頁邊距；任意跳轉位置：只遮頁邊切一半嗰行 */
-  const topH=crossInset?Math.min(topCross,lh*1.6):inset.top;
-  const bottomH=crossUsable?Math.min(bottomCross,lh*1.6):inset.bottom;
   topMask.style.height=Math.max(0,Math.round(topH))+"px";
   bottomMask.style.height=Math.max(0,Math.round(bottomH))+"px";
 }
