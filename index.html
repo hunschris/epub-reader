@@ -129,7 +129,7 @@ body.selecting #select-bar{display:flex}
 #reader.open{display:block}
 #reader-scroll{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
 /* 點擊翻頁模式：鎖手動捲動，靠撳左右翻一屏；搜尋/書籤跳轉照用程式捲動 */
-#reader-scroll.tap-mode{overflow:hidden;overscroll-behavior:none}
+#reader-scroll.tap-mode{overflow:hidden;overscroll-behavior:none;scroll-behavior:auto}
 #reader-content{touch-action:manipulation;-webkit-touch-callout:default;font-family:var(--reader-font,var(--serif));max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 28px) var(--reader-margin,22px) calc(env(safe-area-inset-bottom) + 48px);line-height:var(--reader-lh,1.9);word-break:break-word}
 #reader-content h1,#reader-content h2,#reader-content h3{line-height:1.5}
 #reader-content img{max-width:100%;height:auto}
@@ -1429,15 +1429,12 @@ function turnPage(dir){
   const step=Math.max(200,scroller.clientHeight-overlap);
   const target=Math.max(0,Math.min(max,base+dir*step));
   if(Math.abs(target-base)<1){toast(dir>0?"已到書尾":"已到書首");return;}
-  pageTurnTarget=target;jumpToken++;suppressSaveUntil=0;
+  pageTurnTarget=null;jumpToken++;suppressSaveUntil=0;
   setBars(false);
-  scroller.scrollTo({top:target,behavior:"smooth"});
-  setTimeout(()=>{
-    if(pageTurnTarget===target){
-      pageTurnTarget=null;lastScrollTop=scroller.scrollTop;
-      updateProgress();saveProgress(false);
-    }
-  },450);
+  /* 直接翻頁：即刻跳一屏，唔用平滑滑動動畫 */
+  scroller.scrollTop=target;
+  lastScrollTop=scroller.scrollTop;scrollAccum=0;
+  updateProgress();saveProgress(false);
 }
 document.addEventListener("keydown",e=>{
   if(settings.pageMode!=="tap"||!curBook||!$("reader").classList.contains("open"))return;
