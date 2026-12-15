@@ -131,8 +131,8 @@ body.selecting #select-bar{display:flex}
 #reader-content{touch-action:manipulation;-webkit-touch-callout:default;font-family:var(--reader-font,var(--serif));max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 28px) var(--reader-margin,22px) calc(env(safe-area-inset-bottom) + 48px);line-height:var(--reader-lh,1.9);word-break:break-word}
 #reader-content h1,#reader-content h2,#reader-content h3{line-height:1.5}
 #reader-content img{max-width:100%;height:auto}
-#reader-content p{margin:var(--reader-para,.7em) 0;text-indent:var(--reader-indent,2em);text-align:var(--reader-align,left)}
-#reader-content li{text-align:var(--reader-align,left)}
+#reader-content p{margin:var(--reader-para,.7em) 0;text-indent:2em;text-align:left}
+#reader-content li{text-align:left}
 #reader-content section.chapter{margin-bottom:2em}
 mark.hl{border-radius:3px;padding:0 1px;color:inherit;cursor:pointer}
 mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px;font-weight:600}
@@ -190,8 +190,6 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
 #settings-panel .seg button.sel{background:var(--gold);color:#fff;border-color:var(--gold);font-weight:600}
 .step-btn{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);font-size:17px;flex:none}
 .step-val{min-width:44px;text-align:center;font-size:14px}
-.toggle-btn{padding:8px 16px;border-radius:999px;border:1px solid var(--line);font-size:14px;min-height:38px;min-width:64px}
-.toggle-btn.sel{background:var(--gold);color:#fff;border-color:var(--gold);font-weight:600}
 .theme-dot{width:40px;height:40px;border-radius:50%;border:2px solid var(--line)}
 .theme-dot.sel{border-color:var(--gold);outline:2px solid var(--gold);outline-offset:1px}
 #typeset-reset{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);font-size:14px;min-height:42px}
@@ -270,12 +268,6 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
       <button class="step-btn" data-step="pageMargin" data-delta="-2" aria-label="頁邊距減少">−</button>
       <span class="step-val" id="margin-label"></span>
       <button class="step-btn" data-step="pageMargin" data-delta="2" aria-label="頁邊距增加">+</button>
-    </div>
-    <div class="row"><label>首行縮進</label>
-      <button class="toggle-btn" data-toggle="indent" aria-pressed="true">開</button>
-    </div>
-    <div class="row"><label>兩端對齊</label>
-      <button class="toggle-btn" data-toggle="justify" aria-pressed="false">關</button>
     </div>
     <div class="row"><label>主題</label>
       <button class="theme-dot" data-theme="paper" style="background:#f7f3ec" aria-label="紙白"></button>
@@ -640,7 +632,7 @@ async function chapterHtml(parsed,chapterIndex,blobUrls){
 }
 /* ================= 狀態 ================= */
 let books=[],settings={viewMode:"grid",sort:"recent",fontSize:18,theme:"paper",hideFinished:false,homeTheme:"auto",
-  fontFamily:"song",lineHeight:1.9,paraSpacing:0.7,pageMargin:22,indent:true,justify:false};
+  fontFamily:"song",lineHeight:1.9,paraSpacing:0.7,pageMargin:22};
 let searchQuery="",selecting=false,selected=new Set(),coverUrls=[];
 async function loadSettings(){
   const rows=await dbGetAll("settings");
@@ -1074,7 +1066,7 @@ async function buildBackup(){
       sortOrder:{recent:"recentRead",added:"recentAdded",name:"title"}[settings.sort]||"recentRead",
       viewMode:settings.viewMode,sort:settings.sort,hideFinished:!!settings.hideFinished,
       fontFamily:settings.fontFamily,lineHeight:settings.lineHeight,paraSpacing:settings.paraSpacing,
-      pageMargin:settings.pageMargin,indent:!!settings.indent,justify:!!settings.justify},
+      pageMargin:settings.pageMargin},
     books:manifestBooks};
   files.unshift({name:"manifest.json",data:new TextEncoder().encode(JSON.stringify(manifest,null,2))});
   return writeZip(files);
@@ -1182,9 +1174,9 @@ $("backup-input").addEventListener("change",async e=>{
         const mapped={viewMode:ms.viewMode,fontSize:ms.fontSize,theme:ms.theme,
           hideFinished:ms.hideFinished,sort:ms.sort||sortMap[ms.sortOrder],
           fontFamily:ms.fontFamily,lineHeight:ms.lineHeight,paraSpacing:ms.paraSpacing,
-          pageMargin:ms.pageMargin,indent:ms.indent,justify:ms.justify};
+          pageMargin:ms.pageMargin};
         for(const k of["viewMode","sort","fontSize","theme","hideFinished",
-          "fontFamily","lineHeight","paraSpacing","pageMargin","indent","justify"])
+          "fontFamily","lineHeight","paraSpacing","pageMargin"])
           if(mapped[k]!=null)await saveSetting(k,mapped[k]);
       }
       if(replace&&!failures.length&&restored>0)
@@ -1229,20 +1221,12 @@ function applyTheme(){
   content.style.setProperty("--reader-lh",String(settings.lineHeight));
   content.style.setProperty("--reader-para",settings.paraSpacing+"em");
   content.style.setProperty("--reader-margin",settings.pageMargin+"px");
-  content.style.setProperty("--reader-indent",settings.indent?"2em":"0");
-  content.style.setProperty("--reader-align",settings.justify?"justify":"left");
   $("font-size-label").textContent=settings.fontSize;
   $("lh-label").textContent=settings.lineHeight.toFixed(1);
   $("para-label").textContent=settings.paraSpacing.toFixed(1);
   $("margin-label").textContent=settings.pageMargin;
   document.querySelectorAll("[data-font]").forEach(b=>
     b.classList.toggle("sel",b.dataset.font===settings.fontFamily));
-  document.querySelectorAll("[data-toggle]").forEach(b=>{
-    const on=!!settings[b.dataset.toggle];
-    b.classList.toggle("sel",on);
-    b.setAttribute("aria-pressed",String(on));
-    b.textContent=on?"開":"關";
-  });
   document.querySelectorAll(".theme-dot").forEach(d=>d.classList.toggle("sel",d.dataset.theme===settings.theme));
 }
 /* 改排版會改變版面高度，先記低章節位置比例，套用後還原，進度唔會跳走 */
@@ -1491,9 +1475,6 @@ document.querySelectorAll("[data-step]").forEach(b=>{
     changeTypeset(key,clampTypeset(key,settings[key]+Number(b.dataset.delta),settings[key]));
   });
 });
-document.querySelectorAll("[data-toggle]").forEach(b=>{
-  b.addEventListener("click",()=>changeTypeset(b.dataset.toggle,!settings[b.dataset.toggle]));
-});
 document.querySelectorAll(".theme-dot").forEach(d=>{
   d.addEventListener("click",async()=>{await saveSetting("theme",d.dataset.theme);applyTheme();});
 });
@@ -1501,7 +1482,7 @@ document.querySelectorAll(".theme-dot").forEach(d=>{
 $("typeset-reset").addEventListener("click",async()=>{
   const pos=captureReadingPos();
   const defaults={fontSize:18,fontFamily:"song",lineHeight:1.9,paraSpacing:0.7,
-    pageMargin:22,indent:true,justify:false};
+    pageMargin:22};
   for(const key of Object.keys(defaults))await saveSetting(key,defaults[key]);
   applyTheme();
   restoreReadingPos(pos);
