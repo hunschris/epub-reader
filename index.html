@@ -130,6 +130,10 @@ body.selecting #select-bar{display:flex}
 #reader-scroll{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
 /* 點擊翻頁模式：鎖手動捲動，靠撳左右翻一屏；搜尋/書籤跳轉照用程式捲動 */
 #reader-scroll.tap-mode{overflow:hidden;overscroll-behavior:none;scroll-behavior:auto}
+/* 點擊翻頁上下遮罩：遮住頁邊被切一半嘅行，高度由 JS 按實際行位置計算 */
+.tap-mask{position:absolute;left:0;right:0;height:0;z-index:4;pointer-events:none}
+#tap-mask-top{top:0}
+#tap-mask-bottom{bottom:0}
 #reader-content{touch-action:manipulation;-webkit-touch-callout:default;font-family:var(--reader-font,var(--serif));max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 28px) var(--reader-margin,22px) calc(env(safe-area-inset-bottom) + 48px);line-height:var(--reader-lh,1.9);word-break:break-word}
 #reader-content h1,#reader-content h2,#reader-content h3{line-height:1.5}
 #reader-content img{max-width:100%;height:auto}
@@ -235,6 +239,8 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
 
 <div id="reader">
   <div id="reader-scroll"><div id="reader-content"></div></div>
+  <div class="tap-mask" id="tap-mask-top"></div>
+  <div class="tap-mask" id="tap-mask-bottom"></div>
   <div class="bar" id="bar-top"><div class="bar-bg"></div>
     <button class="bar-btn" id="reader-back" aria-label="返回書架"></button>
     <div id="reader-title"></div>
@@ -1212,6 +1218,7 @@ function applyTheme(){
   const t=THEMES[settings.theme]||THEMES.paper;
   const r=$("reader");r.style.background=t.bg;r.style.color=t.ink;
   r.querySelectorAll(".bar-bg").forEach(el=>el.style.background=t.bar);
+  r.querySelectorAll(".tap-mask").forEach(el=>el.style.background=t.bg);
   $("settings-panel").style.background=t.panel;
   $("drawer").style.background=t.panel;$("drawer").style.color=t.ink;
   const content=$("reader-content");
@@ -1237,6 +1244,7 @@ function applyTheme(){
     b.classList.toggle("sel",sel);b.setAttribute("aria-pressed",String(sel));
   });
   document.querySelectorAll(".theme-dot").forEach(d=>d.classList.toggle("sel",d.dataset.theme===settings.theme));
+  scheduleTapMasks();
 }
 /* 改排版會改變版面高度，先記低章節位置比例，套用後還原，進度唔會跳走 */
 function captureReadingPos(){
@@ -1252,6 +1260,7 @@ function restoreReadingPos(pos){
   if(!pos)return;
   const sec=$("reader-content").querySelector('[data-chapter="'+pos.idx+'"]');
   if(sec)scrollReaderTo(sec.offsetTop+sec.offsetHeight*pos.ratio);
+  if(settings.pageMode==="tap")snapTapPage();
   updateProgress();
 }
 async function changeTypeset(key,value){
@@ -1312,6 +1321,7 @@ async function openBook(id){
       const sec=content.querySelector('section.chapter[data-chapter="'+Math.min(prog.chapterIndex||0,curParsed.spine.length-1)+'"]');
       scroller.scrollTop=sec?sec.offsetTop+sec.offsetHeight*(prog.scrollRatio||0):0;
       lastScrollTop=scroller.scrollTop;scrollAccum=0;
+      if(settings.pageMode==="tap")snapTapPage();
       updateProgress();
     });
   }catch(err){
@@ -1379,6 +1389,7 @@ function saveProgress(now){
   else saveTimer=setTimeout(()=>saveBookMeta(book).catch(()=>{}),600);
 }
 $("reader-scroll").addEventListener("scroll",()=>{
+  scheduleTapMasks();
   const st=$("reader-scroll").scrollTop;
   const delta=Math.abs(st-lastScrollTop);lastScrollTop=st;
   if(Date.now()<suppressSaveUntil){updateProgress();return;}
@@ -1390,6 +1401,7 @@ $("reader-scroll").addEventListener("scroll",()=>{
   saveProgress(false);
 },{passive:true});
 $("reader-scroll").addEventListener("touchstart",()=>{jumpToken++;suppressSaveUntil=0;},{passive:true});
+window.addEventListener("resize",scheduleTapMasks);
 $("reader-scroll").addEventListener("wheel",()=>{jumpToken++;suppressSaveUntil=0;pageTurnTarget=null;},{passive:true});
 $("reader-content").addEventListener("pointerdown",e=>{
   tapStart={x:e.clientX,y:e.clientY,t:Date.now()};
@@ -1418,22 +1430,160 @@ $("reader-content").addEventListener("click",e=>{
   }
   scrollAccum=0;setBars(!barsVisible);
 });
-let jumpToken=0,suppressSaveUntil=0,pageTurnTarget=null;
-/* 點擊翻頁：一屏減一行重疊，唔會漏字；連撳會累計目標頁 */
+let jumpToken=0,suppressSaveUntil=0,pageTurnTarget=null,tapMaskRaf=0;
+/* 點擊翻頁對齊行：用 Range 量度實際文字行位置（段距/標題/圖片都準），
+   下一頁由第一行未完全顯示嘅行開始，上下遮罩遮住頁邊切一半嘅行 */
+function readerLineHeightPx(){
+  return (settings.fontSize||20)*(settings.lineHeight||1.9);
+}
+function readerInsets(){
+  const pad=parseFloat(getComputedStyle($("reader-content")).paddingTop);
+  return {top:isFinite(pad)?Math.round(pad):28,bottom:24};
+}
+function collectReaderLines(from,to){
+  const scroller=$("reader-scroll"),content=$("reader-content");
+  const sRect=scroller.getBoundingClientRect(),st=scroller.scrollTop;
+  const lh=readerLineHeightPx(),raw=[];
+  const BLOCK_SEL="p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,figcaption,td,th,dt,dd,div";
+  const addTextNode=node=>{
+    if(!node.nodeValue||!node.nodeValue.trim())return;
+    const range=document.createRange();range.selectNodeContents(node);
+    for(const lr of range.getClientRects()){
+      if(lr.height<4||lr.width<1)continue;
+      raw.push({top:lr.top-sRect.top+st,bottom:lr.bottom-sRect.top+st});
+    }
+  };
+  for(const sec of content.querySelectorAll("section.chapter")){
+    const secTop=sec.offsetTop,secBottom=secTop+sec.offsetHeight;
+    if(secBottom<from||secTop>to)continue;
+    for(const n of sec.childNodes)if(n.nodeType===3)addTextNode(n);
+    for(const el of sec.querySelectorAll(BLOCK_SEL)){
+      const r=el.getBoundingClientRect();
+      if(!r.height)continue;
+      const top=r.top-sRect.top+st,bottom=r.bottom-sRect.top+st;
+      if(bottom<from||top>to)continue;
+      if(el.querySelector(BLOCK_SEL)){
+        /* 容器元素：只取直接文字，入面嘅段落會另外處理，避免重複量度全章 */
+        for(const n of el.childNodes)if(n.nodeType===3)addTextNode(n);
+      }else{
+        const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+        let node;while(node=walker.nextNode())addTextNode(node);
+      }
+    }
+    for(const img of sec.querySelectorAll("img")){
+      const r=img.getBoundingClientRect();
+      if(r.height<4)continue;
+      const top=r.top-sRect.top+st,bottom=r.bottom-sRect.top+st;
+      if(bottom<from||top>to)continue;
+      raw.push({top,bottom,img:true});
+    }
+  }
+  raw.sort((a,b)=>a.top-b.top||a.bottom-b.bottom);
+  const lines=[];
+  for(const l of raw){
+    const prev=lines[lines.length-1];
+    if(prev&&!prev.img&&!l.img&&Math.abs(l.top-prev.top)<lh*0.4){
+      prev.top=Math.min(prev.top,l.top);
+      prev.bottom=Math.max(prev.bottom,l.bottom);
+      continue;
+    }
+    if(prev&&prev.img&&l.img&&Math.abs(l.top-prev.top)<2&&Math.abs(l.bottom-prev.bottom)<2)continue;
+    lines.push({top:l.top,bottom:l.bottom,img:!!l.img});
+  }
+  return lines;
+}
+function updateTapMasks(){
+  const topMask=$("tap-mask-top"),bottomMask=$("tap-mask-bottom");
+  if(!topMask||!bottomMask)return;
+  if(settings.pageMode!=="tap"||!$("reader").classList.contains("open")){
+    topMask.style.height="0px";bottomMask.style.height="0px";return;
+  }
+  const scroller=$("reader-scroll"),H=scroller.clientHeight,st=scroller.scrollTop;
+  const lh=readerLineHeightPx(),inset=readerInsets();
+  const lines=collectReaderLines(st-lh,st+H+lh);
+  let topCross=0,bottomCross=0,crossInset=false,crossUsable=false;
+  for(const l of lines){
+    if(l.bottom-l.top>lh*1.6)continue; /* 高圖片唔遮，照捲動睇 */
+    const rt=l.top-st,rb=l.bottom-st;
+    if(rt<0&&rb>0)topCross=Math.max(topCross,rb);
+    if(rt<H&&rb>H)bottomCross=Math.max(bottomCross,H-rt);
+    if(rt<inset.top&&rb>inset.top)crossInset=true;
+    if(rt<H-inset.bottom&&rb>H-inset.bottom)crossUsable=true;
+  }
+  /* 已對齊頁面：遮罩做固定頁邊距；任意跳轉位置：只遮頁邊切一半嗰行 */
+  const topH=crossInset?Math.min(topCross,lh*1.6):inset.top;
+  const bottomH=crossUsable?Math.min(bottomCross,lh*1.6):inset.bottom;
+  topMask.style.height=Math.max(0,Math.round(topH))+"px";
+  bottomMask.style.height=Math.max(0,Math.round(bottomH))+"px";
+}
+function scheduleTapMasks(){
+  if(tapMaskRaf)return;
+  tapMaskRaf=requestAnimationFrame(()=>{tapMaskRaf=0;updateTapMasks();});
+}
+/* 入點擊模式/開書/改排版後，將目前位置 snap 到行頂，唔會遮住未讀嘅行 */
+function snapTapPage(){
+  if(settings.pageMode!=="tap"||!curBook)return;
+  const scroller=$("reader-scroll"),st=scroller.scrollTop;
+  if(st>0){
+    const inset=readerInsets(),lh=readerLineHeightPx();
+    const lines=collectReaderLines(st-lh*2,st+lh*2);
+    const line=lines.find(l=>l.bottom>st);
+    if(line){
+      scroller.scrollTop=Math.max(0,line.top-inset.top);
+      lastScrollTop=scroller.scrollTop;
+    }
+  }
+  updateTapMasks();
+}
 function turnPage(dir){
   if(!curBook||!curParsed)return;
-  const scroller=$("reader-scroll");
-  const max=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
+  const scroller=$("reader-scroll"),H=scroller.clientHeight;
+  const max=Math.max(0,scroller.scrollHeight-H);
   const base=pageTurnTarget!=null?pageTurnTarget:scroller.scrollTop;
-  const overlap=Math.round((settings.fontSize||20)*(settings.lineHeight||1.9));
-  const step=Math.max(200,scroller.clientHeight-overlap);
-  const target=Math.max(0,Math.min(max,base+dir*step));
-  if(Math.abs(target-base)<1){toast(dir>0?"已到書尾":"已到書首");return;}
+  const lh=readerLineHeightPx(),inset=readerInsets();
+  const fallbackStep=Math.max(200,H-inset.top-inset.bottom);
+  let target=null;
+  const lines=collectReaderLines(base-2*H,base+2*H);
+  if(lines.length){
+    if(dir>0){
+      const usableBottom=base+H-inset.bottom;
+      const spanning=lines.find(l=>l.top<=base+inset.top+1&&l.bottom>usableBottom&&l.bottom-l.top>lh*1.6);
+      if(spanning){
+        target=base+fallbackStep; /* 高圖片跨成頁：逐屏捲過 */
+      }else{
+        /* 下一頁第一行 = 第一行未完全顯示嘅行，唔漏字、頂部對齊行頂 */
+        const next=lines.find(l=>l.bottom>usableBottom&&l.top>base+inset.top+lh*0.5);
+        if(next)target=next.top-inset.top;
+      }
+    }else{
+      const idx=lines.findIndex(l=>l.bottom>base+inset.top);
+      if(idx>0){
+        /* 用本頁實際顯示行數往回數，段距/標題多都唔會回多咗 */
+        const visible=lines.filter(l=>l.top>=base+inset.top-1&&l.bottom<=base+H-inset.bottom).length;
+        const count=Math.max(1,visible||Math.floor((H-inset.top-inset.bottom)/lh));
+        const j=Math.max(0,idx-count);
+        target=(j===0&&base<=H)?0:lines[j].top-inset.top;
+      }else if(idx===0){
+        target=0;
+      }
+    }
+  }
+  if(target==null||!isFinite(target))target=base+dir*fallbackStep;
+  target=Math.max(0,Math.min(max,target));
+  if(dir>0&&target<=base+1){
+    if(base>=max-1){toast("已到書尾");return;}
+    target=Math.min(max,base+fallbackStep);
+  }
+  if(dir<0&&target>=base-1){
+    if(base<=1){toast("已到書首");return;}
+    target=Math.max(0,base-fallbackStep);
+  }
   pageTurnTarget=null;jumpToken++;suppressSaveUntil=0;
   setBars(false);
-  /* 直接翻頁：即刻跳一屏，唔用平滑滑動動畫 */
+  /* 直接翻頁：即刻跳到對齊行頂嘅位置，唔用平滑滑動動畫 */
   scroller.scrollTop=target;
   lastScrollTop=scroller.scrollTop;scrollAccum=0;
+  updateTapMasks();
   updateProgress();saveProgress(false);
 }
 document.addEventListener("keydown",e=>{
@@ -1525,6 +1675,7 @@ document.querySelectorAll("[data-page-mode]").forEach(b=>{
     if(settings.pageMode===b.dataset.pageMode)return;
     await saveSetting("pageMode",b.dataset.pageMode);
     applyTheme();
+    if(settings.pageMode==="tap")snapTapPage();
     toast(settings.pageMode==="tap"
       ?"點擊翻頁：撳右邊下一頁、左邊上一頁、中間工具列"
       :"滑動翻頁：上下滑動閱讀");
