@@ -128,6 +128,8 @@ body.selecting #select-bar{display:flex}
 #reader{position:fixed;inset:0;z-index:40;display:none}
 #reader.open{display:block}
 #reader-scroll{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+/* 點擊翻頁模式：鎖手動捲動，靠撳左右翻一屏；搜尋/書籤跳轉照用程式捲動 */
+#reader-scroll.tap-mode{overflow:hidden;overscroll-behavior:none}
 #reader-content{touch-action:manipulation;-webkit-touch-callout:default;font-family:var(--reader-font,var(--serif));max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 28px) var(--reader-margin,22px) calc(env(safe-area-inset-bottom) + 48px);line-height:var(--reader-lh,1.9);word-break:break-word}
 #reader-content h1,#reader-content h2,#reader-content h3{line-height:1.5}
 #reader-content img{max-width:100%;height:auto}
@@ -263,6 +265,12 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
       <button class="step-btn" data-step="pageMargin" data-delta="-2" aria-label="頁邊距減少">−</button>
       <span class="step-val" id="margin-label"></span>
       <button class="step-btn" data-step="pageMargin" data-delta="2" aria-label="頁邊距增加">+</button>
+    </div>
+    <div class="row"><label>翻頁模式</label>
+      <div class="seg" role="group" aria-label="翻頁模式">
+        <button data-page-mode="scroll">滑動</button>
+        <button data-page-mode="tap">點擊</button>
+      </div>
     </div>
     <div class="row"><label>主題</label>
       <button class="theme-dot" data-theme="paper" style="background:#f7f3ec" aria-label="紙白"></button>
@@ -627,7 +635,7 @@ async function chapterHtml(parsed,chapterIndex,blobUrls){
 }
 /* ================= 狀態 ================= */
 let books=[],settings={viewMode:"grid",sort:"recent",fontSize:20,theme:"paper",hideFinished:false,homeTheme:"auto",
-  fontFamily:"song",lineHeight:1.9,pageMargin:22};
+  fontFamily:"song",lineHeight:1.9,pageMargin:22,pageMode:"scroll"};
 let searchQuery="",selecting=false,selected=new Set(),coverUrls=[];
 async function loadSettings(){
   const rows=await dbGetAll("settings");
@@ -1061,7 +1069,7 @@ async function buildBackup(){
       sortOrder:{recent:"recentRead",added:"recentAdded",name:"title"}[settings.sort]||"recentRead",
       viewMode:settings.viewMode,sort:settings.sort,hideFinished:!!settings.hideFinished,
       fontFamily:settings.fontFamily,lineHeight:settings.lineHeight,
-      pageMargin:settings.pageMargin},
+      pageMargin:settings.pageMargin,pageMode:settings.pageMode},
     books:manifestBooks};
   files.unshift({name:"manifest.json",data:new TextEncoder().encode(JSON.stringify(manifest,null,2))});
   return writeZip(files);
@@ -1169,9 +1177,9 @@ $("backup-input").addEventListener("change",async e=>{
         const mapped={viewMode:ms.viewMode,fontSize:ms.fontSize,theme:ms.theme,
           hideFinished:ms.hideFinished,sort:ms.sort||sortMap[ms.sortOrder],
           fontFamily:ms.fontFamily,lineHeight:ms.lineHeight,
-          pageMargin:ms.pageMargin};
+          pageMargin:ms.pageMargin,pageMode:ms.pageMode};
         for(const k of["viewMode","sort","fontSize","theme","hideFinished",
-          "fontFamily","lineHeight","pageMargin"])
+          "fontFamily","lineHeight","pageMargin","pageMode"])
           if(mapped[k]!=null)await saveSetting(k,mapped[k]);
       }
       if(replace&&!failures.length&&restored>0)
@@ -1221,6 +1229,13 @@ function applyTheme(){
   $("margin-label").textContent=settings.pageMargin;
   document.querySelectorAll("[data-font]").forEach(b=>
     b.classList.toggle("sel",b.dataset.font===settings.fontFamily));
+  if(settings.pageMode!=="scroll"&&settings.pageMode!=="tap")
+    saveSetting("pageMode","scroll").catch(()=>{});
+  $("reader-scroll").classList.toggle("tap-mode",settings.pageMode==="tap");
+  document.querySelectorAll("[data-page-mode]").forEach(b=>{
+    const sel=b.dataset.pageMode===settings.pageMode;
+    b.classList.toggle("sel",sel);b.setAttribute("aria-pressed",String(sel));
+  });
   document.querySelectorAll(".theme-dot").forEach(d=>d.classList.toggle("sel",d.dataset.theme===settings.theme));
 }
 /* 改排版會改變版面高度，先記低章節位置比例，套用後還原，進度唔會跳走 */
@@ -1368,14 +1383,14 @@ $("reader-scroll").addEventListener("scroll",()=>{
   const delta=Math.abs(st-lastScrollTop);lastScrollTop=st;
   if(Date.now()<suppressSaveUntil){updateProgress();return;}
   const panelOpen=$("drawer").classList.contains("open")||$("settings-panel").classList.contains("open")||$("color-row").classList.contains("open");
-  if(barsVisible&&!selectionArmed&&!rememberedSel&&!panelOpen){
+  if(settings.pageMode!=="tap"&&barsVisible&&!selectionArmed&&!rememberedSel&&!panelOpen){
     scrollAccum+=delta;
     if(scrollAccum>24){setBars(false);scrollAccum=0;}
   }
   saveProgress(false);
 },{passive:true});
 $("reader-scroll").addEventListener("touchstart",()=>{jumpToken++;suppressSaveUntil=0;},{passive:true});
-$("reader-scroll").addEventListener("wheel",()=>{jumpToken++;suppressSaveUntil=0;},{passive:true});
+$("reader-scroll").addEventListener("wheel",()=>{jumpToken++;suppressSaveUntil=0;pageTurnTarget=null;},{passive:true});
 $("reader-content").addEventListener("pointerdown",e=>{
   tapStart={x:e.clientX,y:e.clientY,t:Date.now()};
 },{passive:true});
@@ -1393,10 +1408,46 @@ $("reader-content").addEventListener("click",e=>{
   if($("drawer").classList.contains("open")){$("drawer").classList.remove("open");return;}
   if($("settings-panel").classList.contains("open")){$("settings-panel").classList.remove("open");return;}
   if($("color-row").classList.contains("open")){$("color-row").classList.remove("open");return;}
+  if(settings.pageMode==="tap"){
+    /* 長按（選字嘗試）唔當翻頁；選取中上面已 return，唔會整壞劃線 */
+    if(tapStart&&Date.now()-tapStart.t>600)return;
+    const w=$("reader").clientWidth||window.innerWidth;
+    if(e.clientX<w*0.3){turnPage(-1);return;}
+    if(e.clientX>w*0.7){turnPage(1);return;}
+    /* 中間：開關工具列，同滑動模式一樣 */
+  }
   scrollAccum=0;setBars(!barsVisible);
 });
-let jumpToken=0,suppressSaveUntil=0;
+let jumpToken=0,suppressSaveUntil=0,pageTurnTarget=null;
+/* 點擊翻頁：一屏減一行重疊，唔會漏字；連撳會累計目標頁 */
+function turnPage(dir){
+  if(!curBook||!curParsed)return;
+  const scroller=$("reader-scroll");
+  const max=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
+  const base=pageTurnTarget!=null?pageTurnTarget:scroller.scrollTop;
+  const overlap=Math.round((settings.fontSize||20)*(settings.lineHeight||1.9));
+  const step=Math.max(200,scroller.clientHeight-overlap);
+  const target=Math.max(0,Math.min(max,base+dir*step));
+  if(Math.abs(target-base)<1){toast(dir>0?"已到書尾":"已到書首");return;}
+  pageTurnTarget=target;jumpToken++;suppressSaveUntil=0;
+  setBars(false);
+  scroller.scrollTo({top:target,behavior:"smooth"});
+  setTimeout(()=>{
+    if(pageTurnTarget===target){
+      pageTurnTarget=null;lastScrollTop=scroller.scrollTop;
+      updateProgress();saveProgress(false);
+    }
+  },450);
+}
+document.addEventListener("keydown",e=>{
+  if(settings.pageMode!=="tap"||!curBook||!$("reader").classList.contains("open"))return;
+  if(e.target.closest("input,textarea,select"))return;
+  if($("drawer").classList.contains("open")||$("settings-panel").classList.contains("open"))return;
+  if(e.key==="ArrowRight"||e.key==="PageDown"||e.key===" "){e.preventDefault();turnPage(1);}
+  else if(e.key==="ArrowLeft"||e.key==="PageUp"){e.preventDefault();turnPage(-1);}
+});
 function scrollReaderTo(targetTop){
+  pageTurnTarget=null;
   const scroller=$("reader-scroll");
   const max=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
   scroller.scrollTop=Math.max(0,Math.min(targetTop,max));
@@ -1471,6 +1522,16 @@ document.querySelectorAll("[data-step]").forEach(b=>{
 });
 document.querySelectorAll(".theme-dot").forEach(d=>{
   d.addEventListener("click",async()=>{await saveSetting("theme",d.dataset.theme);applyTheme();});
+});
+document.querySelectorAll("[data-page-mode]").forEach(b=>{
+  b.addEventListener("click",async()=>{
+    if(settings.pageMode===b.dataset.pageMode)return;
+    await saveSetting("pageMode",b.dataset.pageMode);
+    applyTheme();
+    toast(settings.pageMode==="tap"
+      ?"點擊翻頁：撳右邊下一頁、左邊上一頁、中間工具列"
+      :"滑動翻頁：上下滑動閱讀");
+  });
 });
 /* 一鍵返回預設排版（連字體大小；主題唔重置） */
 $("typeset-reset").addEventListener("click",async()=>{
