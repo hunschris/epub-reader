@@ -134,6 +134,14 @@ body.selecting #select-bar{display:flex}
 #reader-content p{margin:.7em 0;text-indent:2em}
 #reader-content section.chapter{margin-bottom:2em}
 mark.hl{border-radius:3px;padding:0 1px;color:inherit;cursor:pointer}
+mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px;font-weight:600}
+#drawer-search{padding:10px 16px 4px;display:none}
+#drawer-search.open{display:block}
+#book-search-input{width:100%;padding:11px 14px;border-radius:999px;border:1px solid var(--line);background:transparent;font-size:16px;color:inherit}
+#book-search-count{font-size:13px;opacity:.7;margin:8px 2px 0}
+.search-item{display:block;width:100%;text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);line-height:1.6}
+.search-item .search-ctx{font-size:14px;word-break:break-word}
+.search-item .search-chapter{font-size:13px;opacity:.65;margin-top:4px}
 .bar{position:absolute;left:0;right:0;z-index:5;display:flex;align-items:center;gap:6px;padding:10px 12px;transition:transform .28s ease,opacity .28s ease}
 #bar-top{top:0;padding-top:calc(env(safe-area-inset-top) + 8px)}
 #bar-bottom{bottom:0;padding-bottom:calc(env(safe-area-inset-bottom) + 8px);flex-direction:column;align-items:stretch;gap:8px}
@@ -220,6 +228,7 @@ mark.hl{border-radius:3px;padding:0 1px;color:inherit;cursor:pointer}
   <div class="bar" id="bar-top"><div class="bar-bg"></div>
     <button class="bar-btn" id="reader-back" aria-label="返回書架"></button>
     <div id="reader-title"></div>
+    <button class="bar-btn" id="book-search-btn" aria-label="全書搜尋"></button>
     <button class="bar-btn" id="bookmark-add" aria-label="加書籤"></button>
     <button class="bar-btn" id="settings-btn" aria-label="閱讀設定"></button>
   </div>
@@ -255,6 +264,11 @@ mark.hl{border-radius:3px;padding:0 1px;color:inherit;cursor:pointer}
       <button data-tab="toc">目錄</button>
       <button data-tab="bookmarks">書籤</button>
       <button data-tab="highlights">劃線</button>
+      <button data-tab="search">搜尋</button>
+    </div>
+    <div id="drawer-search">
+      <input id="book-search-input" type="search" placeholder="搜尋全書關鍵字" enterkeyhint="search">
+      <div id="book-search-count"></div>
     </div>
     <div class="drawer-list" id="drawer-list"></div>
   </aside>
@@ -1179,6 +1193,7 @@ async function openBook(id){
     for(const u of curBlobUrls)URL.revokeObjectURL(u);curBlobUrls=[];
     clearRememberedSelection();
     activeHighlightId=null;
+    resetBookSearch();
     $("drawer").classList.remove("open");
     $("settings-panel").classList.remove("open");
     $("color-row").classList.remove("open");
@@ -1218,6 +1233,7 @@ async function closeReader(){
   document.body.style.overflow="";
   clearRememberedSelection();
   activeHighlightId=null;
+  resetBookSearch();
   const sel=window.getSelection();if(sel)sel.removeAllRanges();
   $("reader-content").innerHTML="";
   $("reader-scroll").scrollTop=0;
@@ -1228,6 +1244,7 @@ async function closeReader(){
   await loadBooks();renderShelf();
 }
 $("reader-back").innerHTML=icon("back");
+$("book-search-btn").innerHTML=icon("search");
 $("bookmark-add").innerHTML=icon("bookmark");
 $("settings-btn").innerHTML=icon("settings");
 $("drawer-close").innerHTML=icon("close");
@@ -1379,6 +1396,10 @@ function openDrawer(tab){
   drawerTab=tab;$("drawer").classList.add("open");renderDrawer();
 }
 $("toc-btn").addEventListener("click",()=>openDrawer("toc"));
+$("book-search-btn").addEventListener("click",()=>{
+  setBars(true);openDrawer("search");
+  $("book-search-input").focus();
+});
 $("bookmarks-btn").addEventListener("click",()=>openDrawer("bookmarks"));
 $("drawer-close").addEventListener("click",()=>$("drawer").classList.remove("open"));
 $("drawer-tabs").querySelectorAll("button").forEach(b=>{
@@ -1386,8 +1407,10 @@ $("drawer-tabs").querySelectorAll("button").forEach(b=>{
 });
 function renderDrawer(){
   $("drawer-tabs").querySelectorAll("button").forEach(b=>b.classList.toggle("sel",b.dataset.tab===drawerTab));
-  $("drawer-title").textContent={toc:"目錄",bookmarks:"書籤",highlights:"劃線"}[drawerTab];
+  $("drawer-title").textContent={toc:"目錄",bookmarks:"書籤",highlights:"劃線",search:"全書搜尋"}[drawerTab];
+  $("drawer-search").classList.toggle("open",drawerTab==="search");
   const list=$("drawer-list");
+  if(drawerTab==="search"){renderSearchResults();return;}
   if(drawerTab==="toc"){
     const cur=currentChapter();
     list.innerHTML=curParsed.toc.map(t=>
@@ -1418,6 +1441,107 @@ function renderDrawer(){
     list.querySelectorAll("[data-hl-del]").forEach(el=>el.onclick=async()=>{
       await deleteHighlight(el.dataset.hlDel);renderDrawer();});
   }
+}
+/* 全書搜尋：搜已渲染嘅全部章節文字，撳結果跳去位置並高亮關鍵字 */
+let bookSearchQuery="",bookSearchResults=[],bookSearchTotal=0,bookSearchTimer=null;
+const BOOK_SEARCH_CAP=300;
+function resetBookSearch(){
+  bookSearchQuery="";bookSearchResults=[];bookSearchTotal=0;
+  const input=$("book-search-input");if(input)input.value="";
+  const count=$("book-search-count");if(count)count.textContent="";
+  clearSearchMarks();
+}
+function clearSearchMarks(){
+  document.querySelectorAll("#reader-content mark.search-hit").forEach(m=>{
+    m.replaceWith(document.createTextNode(m.textContent));});
+  const content=$("reader-content");if(content)content.normalize();
+}
+function runBookSearch(){
+  bookSearchResults=[];bookSearchTotal=0;
+  const q=bookSearchQuery.trim();
+  if(!q||!curParsed)return;
+  const needle=q.toLowerCase();
+  for(const sec of $("reader-content").querySelectorAll("section.chapter")){
+    const full=sec.textContent||"";
+    const lower=full.toLowerCase();
+    let from=0,idx;
+    while((idx=lower.indexOf(needle,from))>=0){
+      bookSearchTotal++;
+      if(bookSearchResults.length<BOOK_SEARCH_CAP){
+        const a=Math.max(0,idx-30),b=Math.min(full.length,idx+q.length+30);
+        bookSearchResults.push({chapterIndex:+sec.dataset.chapter,
+          startOffset:idx,endOffset:idx+q.length,
+          before:(a>0?"…":"")+full.slice(a,idx).replace(/\s+/g," "),
+          hit:full.slice(idx,idx+q.length),
+          after:full.slice(idx+q.length,b).replace(/\s+/g," ")+(b<full.length?"…":"")});
+      }
+      from=idx+Math.max(1,needle.length);
+    }
+  }
+}
+function renderSearchResults(){
+  const list=$("drawer-list"),count=$("book-search-count");
+  const q=bookSearchQuery.trim();
+  if(!q){count.textContent="";list.innerHTML='<div class="bm-item">輸入關鍵字，搜尋全書內容。</div>';return;}
+  count.textContent=bookSearchTotal>bookSearchResults.length
+    ?"共 "+bookSearchTotal+" 處，顯示首 "+bookSearchResults.length+" 處"
+    :"共 "+bookSearchTotal+" 處";
+  if(!bookSearchResults.length){list.innerHTML='<div class="bm-item">全書搵唔到「'+esc(q)+'」。</div>';return;}
+  list.innerHTML=bookSearchResults.map((r,i)=>
+    '<button class="search-item" data-search-go="'+i+'"><span class="search-ctx">'+
+    esc(r.before)+'<mark class="search-hit">'+esc(r.hit)+'</mark>'+esc(r.after)+
+    '</span><div class="search-chapter">'+esc(chapterLabel(r.chapterIndex))+"</div></button>").join("");
+  list.querySelectorAll("[data-search-go]").forEach(el=>el.onclick=()=>{
+    gotoSearchResult(bookSearchResults[+el.dataset.searchGo]);});
+}
+$("book-search-input").addEventListener("input",e=>{
+  bookSearchQuery=e.target.value;
+  clearTimeout(bookSearchTimer);
+  bookSearchTimer=setTimeout(()=>{runBookSearch();renderSearchResults();},250);
+});
+function wrapSearchOffsets(sec,start,end){
+  const walker=document.createTreeWalker(sec,NodeFilter.SHOW_TEXT);
+  const nodes=[];let pos=0,node;
+  while(node=walker.nextNode()){
+    nodes.push({node,start:pos,end:pos+node.nodeValue.length});
+    pos+=node.nodeValue.length;
+  }
+  let wrapped=false;
+  for(let i=nodes.length-1;i>=0;i--){
+    const n=nodes[i];
+    const a=Math.max(start,n.start),b=Math.min(end,n.end);
+    if(a>=b)continue;
+    const range=document.createRange();
+    range.setStart(n.node,a-n.start);
+    range.setEnd(n.node,b-n.start);
+    const mark=document.createElement("mark");
+    mark.className="search-hit";
+    try{range.surroundContents(mark);wrapped=true;}catch(e){}
+  }
+  return wrapped;
+}
+function gotoSearchResult(r){
+  if(!r||!curParsed)return;
+  const token=++jumpToken;
+  $("drawer").classList.remove("open");
+  clearSearchMarks();
+  const align=()=>{
+    const sec=$("reader-content").querySelector('section.chapter[data-chapter="'+r.chapterIndex+'"]');
+    if(!sec)return;
+    let mark=sec.querySelector("mark.search-hit");
+    if(!mark){wrapSearchOffsets(sec,r.startOffset,r.endOffset);mark=sec.querySelector("mark.search-hit");}
+    const scroller=$("reader-scroll");
+    if(mark){
+      const delta=mark.getBoundingClientRect().top-scroller.getBoundingClientRect().top;
+      scrollReaderTo(scroller.scrollTop+delta-Math.round(scroller.clientHeight*0.28));
+    }else{
+      const len=Math.max(1,(sec.textContent||"").length);
+      const ratio=Math.min(1,Math.max(0,r.startOffset/len));
+      scrollReaderTo(sec.offsetTop+sec.offsetHeight*ratio-Math.round(scroller.clientHeight*0.28));
+    }
+    updateProgress();
+  };
+  align();settleJump(token,align);
 }
 /* 劃線：先選取，後按按鈕（記住選取，iOS 撳掣時選取會先摺疊） */
 function clearRememberedSelection(){
@@ -1521,6 +1645,7 @@ async function createHighlightFromSelection(){
   try{await dbPut("highlights",hl);}
   catch(err){toast("劃線失敗，請再試一次。");return;}
   curHighlights.push(hl);
+  clearSearchMarks();
   applyHighlightToDom(hl);
   activeHighlightId=hl.id;
   const sel=window.getSelection();if(sel)sel.removeAllRanges();
