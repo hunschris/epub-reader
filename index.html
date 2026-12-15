@@ -185,8 +185,8 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
 #settings-panel .row:last-child{margin-bottom:0}
 #settings-panel label{font-size:14px;flex:1}
 .font-btn{width:42px;height:42px;border-radius:12px;border:1px solid var(--line);font-size:16px}
-#settings-panel .seg{display:flex;gap:6px}
-#settings-panel .seg button{padding:8px 10px;border-radius:10px;border:1px solid var(--line);font-size:14px;min-height:38px}
+#settings-panel .seg{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#settings-panel .seg button{padding:8px 9px;border-radius:10px;border:1px solid var(--line);font-size:14px;min-height:38px}
 #settings-panel .seg button.sel{background:var(--gold);color:#fff;border-color:var(--gold);font-weight:600}
 .step-btn{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);font-size:17px;flex:none}
 .step-val{min-width:44px;text-align:center;font-size:14px}
@@ -249,9 +249,10 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
     <div class="row"><label>字體</label>
       <div class="seg" role="group" aria-label="字體">
         <button data-font="system">系統</button>
-        <button data-font="song">宋體</button>
-        <button data-font="hei">黑體</button>
-        <button data-font="kai">楷體</button>
+        <button data-font="song" style="font-family:'Songti TC','Noto Serif TC',serif">宋體</button>
+        <button data-font="hei" style="font-family:'PingFang TC',sans-serif">黑體</button>
+        <button data-font="kai" style="font-family:'Kaiti TC','KaiTi',serif">楷體</button>
+        <button data-font="yuan" style="font-family:'Yuanti TC','PingFang TC',sans-serif">圓體</button>
       </div>
     </div>
     <div class="row"><label>行距</label>
@@ -1188,11 +1189,13 @@ $("backup-input").addEventListener("change",async e=>{
 let curBook=null,curParsed=null,curBlobUrls=[],curHighlights=[],curBookmarks=[];
 let barsVisible=true,scrollAccum=0,lastScrollTop=0,selectionArmed=false,activeHighlightId=null,saveTimer=null;
 let openingBook=false,rememberedSel=null,rememberTimer=null,lastHlColor=HL_COLORS[0].value,tapStart=null;
+/* iOS 內置繁體字體名要放最前，否則會俾網上字體/系統字蓋過，幾款睇落一樣 */
 const FONT_STACKS={
   system:'-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif',
-  song:'"Noto Serif TC","Songti TC","PMingLiU","SimSun",Georgia,serif',
-  hei:'"PingFang TC","PingFang HK","Microsoft JhengHei","Noto Sans TC",-apple-system,sans-serif',
-  kai:'"Kaiti TC","KaiTi","DFKai-SB","BiauKai","Noto Serif TC",serif'};
+  song:'"Songti TC","Noto Serif TC","PMingLiU","SimSun",Georgia,serif',
+  hei:'"PingFang TC","PingFang HK","Heiti TC","Microsoft JhengHei","Noto Sans TC",-apple-system,sans-serif',
+  kai:'"Kaiti TC","KaiTi","DFKai-SB","BiauKai",serif',
+  yuan:'"Yuanti TC","PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif'};
 const TYPESET_RANGE={lineHeight:[1.4,2.4],pageMargin:[12,40]};
 function clampTypeset(key,value,fallback){
   const n=Number(value),range=TYPESET_RANGE[key];
