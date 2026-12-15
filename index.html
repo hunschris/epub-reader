@@ -252,7 +252,6 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
         <button data-font="song" style="font-family:'Songti TC','Noto Serif TC',serif">宋體</button>
         <button data-font="hei" style="font-family:'PingFang TC',sans-serif">黑體</button>
         <button data-font="kai" style="font-family:'Kaiti TC','KaiTi',serif">楷體</button>
-        <button data-font="yuan" style="font-family:'Yuanti TC','PingFang TC',sans-serif">圓體</button>
       </div>
     </div>
     <div class="row"><label>行距</label>
@@ -1194,8 +1193,7 @@ const FONT_STACKS={
   system:'-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif',
   song:'"Songti TC","Noto Serif TC","PMingLiU","SimSun",Georgia,serif',
   hei:'"PingFang TC","PingFang HK","Heiti TC","Microsoft JhengHei","Noto Sans TC",-apple-system,sans-serif',
-  kai:'"Kaiti TC","KaiTi","DFKai-SB","BiauKai",serif',
-  yuan:'"Yuanti TC","PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif'};
+  kai:'"Kaiti TC","KaiTi","DFKai-SB","BiauKai",serif'};
 const TYPESET_RANGE={lineHeight:[1.4,2.4],pageMargin:[12,40]};
 function clampTypeset(key,value,fallback){
   const n=Number(value),range=TYPESET_RANGE[key];
@@ -1211,7 +1209,8 @@ function applyTheme(){
   const content=$("reader-content");
   content.style.fontSize=settings.fontSize+"px";
   /* 排版選項：值先夾返合理範圍，舊備份/壞值唔會整爛版面 */
-  if(!FONT_STACKS[settings.fontFamily])settings.fontFamily="song";
+  /* 圓體已移除：舊設定/備份揀咗圓體（或壞值）自動轉返宋體並儲存 */
+  if(!FONT_STACKS[settings.fontFamily])saveSetting("fontFamily","song").catch(()=>{});
   settings.lineHeight=clampTypeset("lineHeight",settings.lineHeight,1.9);
   settings.pageMargin=Math.round(clampTypeset("pageMargin",settings.pageMargin,22));
   content.style.setProperty("--reader-font",FONT_STACKS[settings.fontFamily]);
