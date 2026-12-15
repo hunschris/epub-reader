@@ -1439,10 +1439,10 @@ function readerLineHeightPx(){
 function readerInsets(){
   const cs=getComputedStyle($("reader-content"));
   const padTop=parseFloat(cs.paddingTop),padBottom=parseFloat(cs.paddingBottom);
-  /* paddingBottom = safe-area-inset-bottom + 48；可用範圍底部要留
-     safe-area（home indicator）+ 24 頁邊距，文字唔好貼住最底 */
+  /* paddingBottom = safe-area-inset-bottom + 48；可用範圍底部只留
+     safe-area（home indicator）高度，冇 safe-area 就同初版一樣留 24 */
   return {top:isFinite(padTop)?Math.round(padTop):28,
-    bottom:isFinite(padBottom)?Math.max(24,Math.round(padBottom)-24):24};
+    bottom:isFinite(padBottom)?Math.max(24,Math.round(padBottom)-48):24};
 }
 function collectReaderLines(from,to){
   const scroller=$("reader-scroll"),content=$("reader-content");
