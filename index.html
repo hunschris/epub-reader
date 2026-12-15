@@ -131,7 +131,7 @@ body.selecting #select-bar{display:flex}
 #reader-content{touch-action:manipulation;-webkit-touch-callout:default;font-family:var(--reader-font,var(--serif));max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 28px) var(--reader-margin,22px) calc(env(safe-area-inset-bottom) + 48px);line-height:var(--reader-lh,1.9);word-break:break-word}
 #reader-content h1,#reader-content h2,#reader-content h3{line-height:1.5}
 #reader-content img{max-width:100%;height:auto}
-#reader-content p{margin:var(--reader-para,.7em) 0;text-indent:2em;text-align:left}
+#reader-content p{margin:.7em 0;text-indent:2em;text-align:left}
 #reader-content li{text-align:left}
 #reader-content section.chapter{margin-bottom:2em}
 mark.hl{border-radius:3px;padding:0 1px;color:inherit;cursor:pointer}
@@ -258,11 +258,6 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
       <button class="step-btn" data-step="lineHeight" data-delta="-0.1" aria-label="行距減少">−</button>
       <span class="step-val" id="lh-label"></span>
       <button class="step-btn" data-step="lineHeight" data-delta="0.1" aria-label="行距增加">+</button>
-    </div>
-    <div class="row"><label>段距</label>
-      <button class="step-btn" data-step="paraSpacing" data-delta="-0.1" aria-label="段距減少">−</button>
-      <span class="step-val" id="para-label"></span>
-      <button class="step-btn" data-step="paraSpacing" data-delta="0.1" aria-label="段距增加">+</button>
     </div>
     <div class="row"><label>頁邊距</label>
       <button class="step-btn" data-step="pageMargin" data-delta="-2" aria-label="頁邊距減少">−</button>
@@ -631,8 +626,8 @@ async function chapterHtml(parsed,chapterIndex,blobUrls){
   return doc.body?doc.body.innerHTML:"";
 }
 /* ================= 狀態 ================= */
-let books=[],settings={viewMode:"grid",sort:"recent",fontSize:18,theme:"paper",hideFinished:false,homeTheme:"auto",
-  fontFamily:"song",lineHeight:1.9,paraSpacing:0.7,pageMargin:22};
+let books=[],settings={viewMode:"grid",sort:"recent",fontSize:20,theme:"paper",hideFinished:false,homeTheme:"auto",
+  fontFamily:"song",lineHeight:1.9,pageMargin:22};
 let searchQuery="",selecting=false,selected=new Set(),coverUrls=[];
 async function loadSettings(){
   const rows=await dbGetAll("settings");
@@ -1065,7 +1060,7 @@ async function buildBackup(){
     settings:{fontSize:settings.fontSize,theme:settings.theme,
       sortOrder:{recent:"recentRead",added:"recentAdded",name:"title"}[settings.sort]||"recentRead",
       viewMode:settings.viewMode,sort:settings.sort,hideFinished:!!settings.hideFinished,
-      fontFamily:settings.fontFamily,lineHeight:settings.lineHeight,paraSpacing:settings.paraSpacing,
+      fontFamily:settings.fontFamily,lineHeight:settings.lineHeight,
       pageMargin:settings.pageMargin},
     books:manifestBooks};
   files.unshift({name:"manifest.json",data:new TextEncoder().encode(JSON.stringify(manifest,null,2))});
@@ -1173,10 +1168,10 @@ $("backup-input").addEventListener("change",async e=>{
         const sortMap={recentRead:"recent",recentAdded:"added",title:"name"};
         const mapped={viewMode:ms.viewMode,fontSize:ms.fontSize,theme:ms.theme,
           hideFinished:ms.hideFinished,sort:ms.sort||sortMap[ms.sortOrder],
-          fontFamily:ms.fontFamily,lineHeight:ms.lineHeight,paraSpacing:ms.paraSpacing,
+          fontFamily:ms.fontFamily,lineHeight:ms.lineHeight,
           pageMargin:ms.pageMargin};
         for(const k of["viewMode","sort","fontSize","theme","hideFinished",
-          "fontFamily","lineHeight","paraSpacing","pageMargin"])
+          "fontFamily","lineHeight","pageMargin"])
           if(mapped[k]!=null)await saveSetting(k,mapped[k]);
       }
       if(replace&&!failures.length&&restored>0)
@@ -1198,7 +1193,7 @@ const FONT_STACKS={
   song:'"Noto Serif TC","Songti TC","PMingLiU","SimSun",Georgia,serif',
   hei:'"PingFang TC","PingFang HK","Microsoft JhengHei","Noto Sans TC",-apple-system,sans-serif',
   kai:'"Kaiti TC","KaiTi","DFKai-SB","BiauKai","Noto Serif TC",serif'};
-const TYPESET_RANGE={lineHeight:[1.4,2.4],paraSpacing:[0,1.5],pageMargin:[12,40]};
+const TYPESET_RANGE={lineHeight:[1.4,2.4],pageMargin:[12,40]};
 function clampTypeset(key,value,fallback){
   const n=Number(value),range=TYPESET_RANGE[key];
   if(!isFinite(n))return fallback;
@@ -1215,15 +1210,12 @@ function applyTheme(){
   /* 排版選項：值先夾返合理範圍，舊備份/壞值唔會整爛版面 */
   if(!FONT_STACKS[settings.fontFamily])settings.fontFamily="song";
   settings.lineHeight=clampTypeset("lineHeight",settings.lineHeight,1.9);
-  settings.paraSpacing=clampTypeset("paraSpacing",settings.paraSpacing,0.7);
   settings.pageMargin=Math.round(clampTypeset("pageMargin",settings.pageMargin,22));
   content.style.setProperty("--reader-font",FONT_STACKS[settings.fontFamily]);
   content.style.setProperty("--reader-lh",String(settings.lineHeight));
-  content.style.setProperty("--reader-para",settings.paraSpacing+"em");
   content.style.setProperty("--reader-margin",settings.pageMargin+"px");
   $("font-size-label").textContent=settings.fontSize;
   $("lh-label").textContent=settings.lineHeight.toFixed(1);
-  $("para-label").textContent=settings.paraSpacing.toFixed(1);
   $("margin-label").textContent=settings.pageMargin;
   document.querySelectorAll("[data-font]").forEach(b=>
     b.classList.toggle("sel",b.dataset.font===settings.fontFamily));
@@ -1481,7 +1473,7 @@ document.querySelectorAll(".theme-dot").forEach(d=>{
 /* 一鍵返回預設排版（連字體大小；主題唔重置） */
 $("typeset-reset").addEventListener("click",async()=>{
   const pos=captureReadingPos();
-  const defaults={fontSize:18,fontFamily:"song",lineHeight:1.9,paraSpacing:0.7,
+  const defaults={fontSize:20,fontFamily:"song",lineHeight:1.9,
     pageMargin:22};
   for(const key of Object.keys(defaults))await saveSetting(key,defaults[key]);
   applyTheme();
