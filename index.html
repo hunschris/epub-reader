@@ -194,6 +194,8 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
 .toggle-btn.sel{background:var(--gold);color:#fff;border-color:var(--gold);font-weight:600}
 .theme-dot{width:40px;height:40px;border-radius:50%;border:2px solid var(--line)}
 .theme-dot.sel{border-color:var(--gold);outline:2px solid var(--gold);outline-offset:1px}
+#typeset-reset{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);font-size:14px;min-height:42px}
+#typeset-reset:active{background:var(--gold);color:#fff;border-color:var(--gold)}
 </style>
 </head>
 <body>
@@ -279,6 +281,9 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
       <button class="theme-dot" data-theme="paper" style="background:#f7f3ec" aria-label="紙白"></button>
       <button class="theme-dot" data-theme="sepia" style="background:#efe0c2" aria-label="米黃"></button>
       <button class="theme-dot" data-theme="night" style="background:#16181d" aria-label="夜間"></button>
+    </div>
+    <div class="row">
+      <button id="typeset-reset" type="button">預設</button>
     </div>
   </div>
   <div class="bar" id="bar-bottom"><div class="bar-bg"></div>
@@ -1491,6 +1496,16 @@ document.querySelectorAll("[data-toggle]").forEach(b=>{
 });
 document.querySelectorAll(".theme-dot").forEach(d=>{
   d.addEventListener("click",async()=>{await saveSetting("theme",d.dataset.theme);applyTheme();});
+});
+/* 一鍵返回預設排版（連字體大小；主題唔重置） */
+$("typeset-reset").addEventListener("click",async()=>{
+  const pos=captureReadingPos();
+  const defaults={fontSize:18,fontFamily:"song",lineHeight:1.9,paraSpacing:0.7,
+    pageMargin:22,indent:true,justify:false};
+  for(const key of Object.keys(defaults))await saveSetting(key,defaults[key]);
+  applyTheme();
+  restoreReadingPos(pos);
+  toast("已返回預設排版");
 });
 /* 書籤 */
 $("bookmark-add").addEventListener("click",async()=>{
