@@ -270,6 +270,7 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
     </div>
     <div id="ws-wrap" style="display:none">
       <input id="ws-q" class="hd-search" type="search" placeholder="搜尋維基文庫書名或作者">
+      <div id="ws-cats" class="hd-cats"></div>
       <div id="ws-list"><p class="hd-note">維基文庫（zh.wikisource.org）免費古籍同公版作品，輸入書名或作者搜尋，撳書名睇簡介，撳「加入書架」會即場將全書章節砌成 EPUB。只列成書作品頁，單章節頁唔顯示。</p></div>
     </div>
   </section>
@@ -1192,32 +1193,84 @@ function setSource(src){
   $("hd-wrap").style.display=src==="haodoo"?"":"none";
   $("ws-wrap").style.display=src==="wikisource"?"":"none";
   window.scrollTo(0,0);
-  if(src==="wikisource")$("ws-q").focus();
+  if(src==="wikisource"){$("ws-q").focus();}
+}
+const WS_CATS=[["","全部"],["小说","小說"],["史書","史書"],["哲學","哲學"],["散文","散文"],["戲曲","戲曲"],["韻文","韻文"],["佛經","佛經"],["四庫全書","四庫全書"]];
+const WS_EXCL=" -intitle:判決書 -intitle:判决书 -intitle:裁定書 -intitle:裁定书 -intitle:人民法院 -deepcategory:文书";
+const WS_LEGAL=/判決書|判决书|裁定書|裁定书|人民法院|民事一審|民事一审|刑事一審|刑事一审|行政判決|行政判决|調解書|调解书|執行裁定|执行裁定|起訴書|起诉书/;
+let wsCat="",wsOffset=0,wsTotal=0,wsQuery="";
+function renderWsCats(){
+  $("ws-cats").innerHTML=WS_CATS.map(c=>'<button type="button" class="hd-chip'+(c[0]===wsCat?" sel":"")+'" data-wscat="'+esc(c[0])+'">'+esc(c[1])+"</button>").join("");
+  $("ws-cats").querySelectorAll("[data-wscat]").forEach(btn=>btn.onclick=()=>{wsCat=btn.dataset.wscat;renderWsCats();wsSearch();});
+}
+function wsFilterTitles(results,seen){
+  const out=[];
+  for(const r of results||[]){
+    if(r.title.includes("/")||WS_LEGAL.test(r.title)||seen.has(r.title))continue;
+    seen.add(r.title);out.push({title:r.title});
+  }
+  return out;
+}
+async function wsFetchPage(srsearch,offset){
+  const data=await wsApi({action:"query",list:"search",srsearch,srnamespace:"0",srlimit:"50",sroffset:String(offset),srprop:"size"});
+  return {total:(data.query&&data.query.searchinfo&&data.query.searchinfo.totalhits)||0,
+    results:(data.query&&data.query.search)||[]};
+}
+function renderWsList(){
+  const list=$("ws-list");
+  if(!wsHits.length){list.innerHTML='<p class="hd-note">搵唔到相關作品，試下用書名全名搜尋或揀其他分類。</p>';return;}
+  const catLabel=(WS_CATS.find(c=>c[0]===wsCat)||[])[1]||"";
+  list.innerHTML='<p class="hd-note">'+(wsCat?esc(catLabel)+"分類 · ":"")+"顯示 "+wsHits.length+" 部作品</p>"+wsHits.map((b,i)=>{
+    const added=books.some(x=>x.fileName===wsFileName(b.title));
+    return '<div class="hd-row"><div class="hd-info"><div class="hd-title">'+esc(b.title)+'</div>'+
+      '<div class="hd-meta">維基文庫'+(wsCat?" · "+esc(catLabel):"")+'</div></div>'+
+      '<button class="hd-add" data-ws="'+i+'" '+(added?"disabled":"")+'>'+(added?"已加入":"加入書架")+"</button></div>";
+  }).join("")+(wsOffset<wsTotal?'<button type="button" class="hd-more" id="ws-more">載入更多</button>':"");
+  list.querySelectorAll("[data-ws]").forEach(btn=>btn.onclick=e=>{e.stopPropagation();wsAddBook(wsHits[+btn.dataset.ws],btn);});
+  list.querySelectorAll(".hd-row").forEach((row,i)=>row.onclick=()=>openWsDetail(wsHits[i]));
+  const more=$("ws-more");
+  if(more)more.onclick=()=>wsLoadMore(more);
+}
+async function wsLoadMore(btn){
+  if(wsSearching)return;wsSearching=true;btn.disabled=true;btn.textContent="載入中…";
+  try{
+    const seen=new Set(wsHits.map(b=>b.title));let added=0,tries=0;
+    while(added<20&&wsOffset<wsTotal&&tries<5){
+      const page=await wsFetchPage(wsQuery,wsOffset);
+      wsOffset+=50;wsTotal=page.total;tries++;
+      const fresh=wsFilterTitles(page.results,seen);added+=fresh.length;
+      wsHits=wsHits.concat(fresh);
+    }
+    renderWsList();
+  }catch(err){btn.disabled=false;btn.textContent="載入更多";toast("載入失敗："+err.message);}
+  wsSearching=false;
 }
 async function wsSearch(){
   const q=$("ws-q").value.trim();const list=$("ws-list");
-  if(!q){list.innerHTML='<p class="hd-note">維基文庫（zh.wikisource.org）免費古籍同公版作品，輸入書名或作者搜尋，撳書名睇簡介，撳「加入書架」會即場將全書章節砌成 EPUB。只列成書作品頁，單章節頁唔顯示。</p>';return;}
+  if(!q&&!wsCat){wsHits=[];list.innerHTML='<p class="hd-note">維基文庫（zh.wikisource.org）免費古籍同公版作品，揀分類瀏覽或輸入書名、作者搜尋，撳書名睇簡介，撳「加入書架」會即場將全書章節砌成 EPUB。只列成書作品頁，單章節頁同法律文書唔顯示。</p>';return;}
   if(wsSearching)return;wsSearching=true;
   list.innerHTML='<p class="hd-note">搜尋中…</p>';
   try{
-    const data=await wsApi({action:"query",list:"search",srsearch:q,srnamespace:"0",srlimit:"50",srprop:"snippet|size"});
-    const seen=new Set();wsHits=[];
-    for(const r of (data.query&&data.query.search)||[]){
-      if(r.title.includes("/")||seen.has(r.title))continue;
-      seen.add(r.title);
-      const snip=r.snippet.replace(/<[^>]+>/g,"").replace(/\s+/g," ").trim();
-      wsHits.push({title:r.title,snippet:snip});
+    const seen=new Set();wsHits=[];wsOffset=0;wsTotal=0;
+    if(wsCat){
+      wsQuery="deepcategory:"+wsCat+(q?" "+q:"")+WS_EXCL;
+      const page=await wsFetchPage(wsQuery,0);
+      wsOffset=50;wsTotal=page.total;
+      wsHits=wsFilterTitles(page.results,seen);
+      while(wsHits.length<20&&wsOffset<wsTotal&&wsOffset<250){
+        const p2=await wsFetchPage(wsQuery,wsOffset);wsOffset+=50;wsTotal=p2.total;
+        wsHits=wsHits.concat(wsFilterTitles(p2.results,seen));
+      }
+    }else{
+      wsQuery=q+WS_EXCL;
+      const [byTitle,byText]=await Promise.all([
+        wsFetchPage("intitle:"+q+WS_EXCL,0).catch(()=>({total:0,results:[]})),
+        wsFetchPage(wsQuery,0)]);
+      wsOffset=50;wsTotal=byText.total;
+      wsHits=wsFilterTitles(byTitle.results,seen).concat(wsFilterTitles(byText.results,seen));
+      wsHits.sort((a,b)=>(b.title===q)-(a.title===q)||(b.title.startsWith(q))-(a.title.startsWith(q)));
     }
-    wsHits.sort((a,b)=>(b.title===q)-(a.title===q)||(b.title.startsWith(q))-(a.title.startsWith(q)));
-    if(!wsHits.length){list.innerHTML='<p class="hd-note">搵唔到相關作品，試下用書名全名搜尋。</p>';return;}
-    list.innerHTML='<p class="hd-note">共 '+wsHits.length+' 部作品</p>'+wsHits.map((b,i)=>{
-      const added=books.some(x=>x.fileName===wsFileName(b.title));
-      return '<div class="hd-row"><div class="hd-info"><div class="hd-title">'+esc(b.title)+'</div>'+
-        '<div class="hd-meta">維基文庫</div></div>'+
-        '<button class="hd-add" data-ws="'+i+'" '+(added?"disabled":"")+'>'+(added?"已加入":"加入書架")+"</button></div>";
-    }).join("");
-    list.querySelectorAll("[data-ws]").forEach(btn=>btn.onclick=e=>{e.stopPropagation();wsAddBook(wsHits[+btn.dataset.ws],btn);});
-    list.querySelectorAll(".hd-row").forEach((row,i)=>row.onclick=()=>openWsDetail(wsHits[i]));
+    renderWsList();
   }catch(err){list.innerHTML='<p class="hd-note">搜尋失敗：'+esc(err.message)+'，請稍後再試。</p>';}
   wsSearching=false;
 }
@@ -1337,9 +1390,10 @@ async function wsAddBook(b,btn){
     await saveBook({id:uid(),title:b.title,author:parsed.author||"維基文庫",addedAt:Date.now(),lastReadAt:null,
       finishedAt:null,progress:{chapterIndex:0,scrollRatio:0,percent:0},coverBlob:null,
       coverColor:null,customCoverBlob:null,epubBlob:file,size:file.size,fileName,metadata:parsed.metadata||null});
-    await loadBooks();renderShelf();btn.textContent="已加入";toast("已加入《"+b.title+"》");wsSearch();
+    await loadBooks();renderShelf();btn.textContent="已加入";toast("已加入《"+b.title+"》");renderWsList();
   }catch(err){btn.disabled=false;btn.textContent="加入書架";toast("加入失敗："+err.message);}
 }
+renderWsCats();
 $("src-haodoo").addEventListener("click",()=>setSource("haodoo"));
 $("src-wikisource").addEventListener("click",()=>setSource("wikisource"));
 $("ws-q").addEventListener("keydown",e=>{if(e.key==="Enter")wsSearch();});
