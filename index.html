@@ -48,6 +48,11 @@ body.selecting .book-count{display:none}
 body.haodoo-mode #haodoo-page{display:block}
 body.haodoo-mode #shelf,body.haodoo-mode .sort-row,body.haodoo-mode .book-count,body.haodoo-mode #search-row,body.haodoo-mode #search-btn,body.haodoo-mode #view-toggle{display:none!important}
 .hd-search{width:100%;padding:13px 16px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:16px;color:var(--text)}
+.hd-cats{display:flex;gap:8px;overflow-x:auto;padding:12px 2px 4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.hd-cats::-webkit-scrollbar{display:none}
+.hd-chip{flex:none;padding:7px 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:14px;color:var(--dim);white-space:nowrap}
+.hd-chip.sel{background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:600}
+.hd-more{display:block;margin:16px auto 4px;padding:10px 28px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:14px;color:var(--text)}
 .hd-note{font-size:14px;color:var(--dim);line-height:1.7;margin:10px 2px}
 .hd-row{display:flex;gap:10px;align-items:center;padding:12px 2px;border-bottom:1px solid var(--line)}
 .hd-info{flex:1;min-width:0}.hd-title{font-family:var(--serif);font-weight:600;font-size:16px}
@@ -243,6 +248,7 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
   <main id="shelf"></main>
   <section id="haodoo-page">
     <input id="hd-q" class="hd-search" type="search" placeholder="搜尋書名或作者">
+    <div id="hd-cats" class="hd-cats"></div>
     <div id="hd-list"><p class="hd-note">載入書目中…</p></div>
   </section>
 </div>
@@ -986,18 +992,31 @@ async function loadHaodoo(){
   }catch(e){$("hd-list").innerHTML='<p class="hd-note">書目載入失敗，請檢查網絡再試。</p>';return;}
   haodooLoaded=true;
   const input=$("hd-q");
+  let hdCat="",hdShown=50;
+  const catCounts={};
+  haodooIndex.forEach(b=>{if(b[2])catCounts[b[2]]=(catCounts[b[2]]||0)+1;});
+  const catsEl=$("hd-cats");
+  const renderCats=()=>{
+    const cats=["",...Object.keys(catCounts).sort((a,b)=>catCounts[b]-catCounts[a])];
+    catsEl.innerHTML=cats.map(c=>'<button type="button" class="hd-chip'+(c===hdCat?" sel":"")+'" data-cat="'+esc(c)+'">'+
+      (c?esc(c)+" "+catCounts[c]:"全部 "+haodooIndex.length)+"</button>").join("");
+    catsEl.querySelectorAll("[data-cat]").forEach(ch=>ch.onclick=()=>{hdCat=ch.dataset.cat;hdShown=50;renderCats();render();});
+  };
   const render=()=>{
     const q=input.value.trim().toLowerCase();
     const list=$("hd-list");if(!list)return;
-    if(!q){list.innerHTML='<p class="hd-note">好讀（haodoo.net）共 '+haodooIndex.length+' 本，輸入書名或作者搜尋，撳「加入書架」直接下載 EPUB。</p>';return;}
-    const hits=haodooIndex.filter(b=>(b[0]+b[1]).toLowerCase().includes(q)).slice(0,50);
-    if(!hits.length){list.innerHTML='<p class="hd-note">搵唔到相關書籍。</p>';return;}
-    list.innerHTML=hits.map((b,i)=>{
+    if(!q&&!hdCat){list.innerHTML='<p class="hd-note">好讀（haodoo.net）共 '+haodooIndex.length+' 本，揀分類瀏覽或輸入書名、作者搜尋，撳「加入書架」直接下載 EPUB。</p>';return;}
+    const all=haodooIndex.filter(b=>(!hdCat||b[2]===hdCat)&&(!q||(b[0]+b[1]).toLowerCase().includes(q)));
+    if(!all.length){list.innerHTML='<p class="hd-note">搵唔到相關書籍。</p>';return;}
+    const hits=all.slice(0,hdShown);
+    list.innerHTML='<p class="hd-note">共 '+all.length+' 本'+(hits.length<all.length?"，顯示首 "+hits.length+" 本":"")+'</p>'+hits.map((b,i)=>{
       const added=books.some(x=>x.fileName===b[4]);
       return '<div class="hd-row"><div class="hd-info"><div class="hd-title">'+esc(b[0])+'</div>'+
         '<div class="hd-meta">'+esc(b[1])+(b[2]?" · "+esc(b[2]):"")+'</div></div>'+
         '<button class="hd-add" data-hd="'+i+'" '+(added?"disabled":"")+'>'+(added?"已加入":"加入書架")+"</button></div>";
-    }).join("");
+    }).join("")+(hits.length<all.length?'<button type="button" class="hd-more" id="hd-more">載入更多（仲有 '+(all.length-hits.length)+' 本）</button>':"");
+    const moreBtn=$("hd-more");
+    if(moreBtn)moreBtn.onclick=()=>{hdShown+=50;render();};
     list.querySelectorAll("[data-hd]").forEach(btn=>btn.onclick=async()=>{
       const b=hits[+btn.dataset.hd];btn.disabled=true;btn.textContent="下載中…";
       try{
@@ -1014,7 +1033,8 @@ async function loadHaodoo(){
       }catch(err){btn.disabled=false;btn.textContent="加入書架";toast("加入失敗："+err.message);}
     });
   };
-  input.addEventListener("input",render);render();
+  input.addEventListener("input",()=>{hdShown=50;render();});
+  renderCats();render();
 }
 $("switch-shelf").addEventListener("click",()=>switchPage("shelf"));
 $("switch-haodoo").addEventListener("click",()=>switchPage("haodoo"));
