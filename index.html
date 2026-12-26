@@ -1113,9 +1113,11 @@ function hdIntroCacheSet(key,text){
 async function openHdDetail(b){
   const el=$("hd-detail");
   const added=books.some(x=>x.fileName===b[4]);
-  const cover=b[6]?"https://cdn.jsdelivr.net/gh/haodoo/haodoo-classic@main/html/"+b[6]:"";
+  const coverPath=b[6]?b[6].split("/").map(encodeURIComponent).join("/"):"";
+  const cover=coverPath?"https://cdn.jsdelivr.net/gh/haodoo/haodoo-classic@main/html/"+coverPath:"";
+  const coverAlt=coverPath?"https://raw.githubusercontent.com/haodoo/haodoo-classic/main/html/"+coverPath:"";
   el.innerHTML='<button type="button" class="hd-back" id="hd-back">‹ 返回</button>'+
-    '<div class="hd-detail-head">'+(cover?'<img class="hd-cover" src="'+esc(cover)+'" alt="" onerror="this.remove()">':"")+
+    '<div class="hd-detail-head">'+(cover?'<img class="hd-cover" src="'+esc(cover)+'" alt="" onerror="if(this.dataset.alt){this.src=this.dataset.alt;this.dataset.alt=\'\';}else this.remove()" data-alt="'+esc(coverAlt)+'">':"")+
     '<div><div class="hd-detail-title">'+esc(b[0])+'</div>'+
     '<div class="hd-detail-meta">'+esc(b[1])+(b[2]?" · "+esc(b[2]):"")+(b[7]?"<br>系列："+esc(b[7]):"")+'</div>'+
     '<button type="button" class="hd-detail-add" id="hd-detail-add" '+(added?"disabled":"")+'>'+(added?"已加入":"加入書架")+"</button></div></div>"+
@@ -1125,17 +1127,30 @@ async function openHdDetail(b){
   const addBtn=$("hd-detail-add");
   if(!added)addBtn.onclick=()=>hdAddBook(b,addBtn);
   const introEl=$("hd-intro");
-  if(!b[5]){introEl.innerHTML='<p class="hd-note">好讀未提供呢本書嘅簡介。</p>';return;}
+  if(!b[5]){introEl.innerHTML='<p class="hd-note">呢本書暫時冇簡介。</p>';return;}
   const cached=hdIntroCacheGet(b[5]);
   if(cached){introEl.innerHTML=cached.split("\n\n").map(p=>"<p>"+esc(p)+"</p>").join("");return;}
-  try{
-    const resp=await fetch("https://cdn.jsdelivr.net/gh/haodoo/haodoo-classic@main/html/"+b[5]);
-    if(!resp.ok)throw new Error(resp.status);
-    const text=hdExtractIntro(await resp.text());
-    if(!text)throw new Error("empty");
-    hdIntroCacheSet(b[5],text);
-    introEl.innerHTML=text.split("\n\n").map(p=>"<p>"+esc(p)+"</p>").join("");
-  }catch(e){introEl.innerHTML='<p class="hd-note">簡介載入失敗，請檢查網絡再試。</p>';}
+  /* jsDelivr 對部分檔案回 403，失敗或抽取唔到文字就試 raw.githubusercontent 備用來源 */
+  const introPath=b[5].split("/").map(encodeURIComponent).join("/");
+  const introUrls=["https://cdn.jsdelivr.net/gh/haodoo/haodoo-classic@main/html/"+introPath,
+    "https://raw.githubusercontent.com/haodoo/haodoo-classic/main/html/"+introPath];
+  let fetched=false;
+  for(const url of introUrls){
+    try{
+      const resp=await fetch(url);
+      if(!resp.ok)continue;
+      fetched=true;
+      const text=hdExtractIntro(await resp.text());
+      if(text){
+        hdIntroCacheSet(b[5],text);
+        introEl.innerHTML=text.split("\n\n").map(p=>"<p>"+esc(p)+"</p>").join("");
+        return;
+      }
+    }catch(e){/* 試下一個來源 */}
+  }
+  /* 拎到頁面但冇簡介文字（只有製作感謝/勘誤表）唔係網絡問題 */
+  introEl.innerHTML=fetched?'<p class="hd-note">呢本書暫時冇簡介。</p>'
+    :'<p class="hd-note">簡介載入失敗，請稍後再試。</p>';
 }
 async function loadHaodoo(){
   const cache=hdReadCache();
