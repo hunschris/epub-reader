@@ -976,7 +976,8 @@ $("epub-input").addEventListener("change",async e=>{
 });
 
 /* ================= 好讀書庫 ================= */
-let haodooIndex=null,haodooLoaded=false;
+let haodooIndex=null,haodooLoaded=false,hdCat="",hdShown=50,hdUpdating=false;
+const HD_CACHE_KEY="haodoo-catalog-v1",HD_CSV_URL="https://cdn.jsdelivr.net/gh/haodoo/haodoo-classic@main/Haodoo_Catalog_Table.csv";
 function switchPage(mode){
   document.body.classList.toggle("haodoo-mode",mode==="haodoo");
   $("switch-shelf").classList.toggle("sel",mode!=="haodoo");
@@ -985,56 +986,105 @@ function switchPage(mode){
   window.scrollTo(0,0);
   if(mode==="haodoo")loadHaodoo();
 }
-async function loadHaodoo(){
-  if(haodooLoaded)return;
+function hdReadCache(){
+  try{const c=JSON.parse(localStorage.getItem(HD_CACHE_KEY)||"null");
+    if(c&&Array.isArray(c.index)&&c.index.length>1000&&c.ts)return c;}catch(e){}
+  return null;
+}
+function parseCsv(text){
+  const rows=[];let row=[],field="",inQ=false;
+  for(let i=0;i<text.length;i++){const ch=text[i];
+    if(inQ){if(ch==='"'){if(text[i+1]==='"'){field+='"';i++;}else inQ=false;}else field+=ch;}
+    else if(ch==='"'&&field==="")inQ=true;
+    else if(ch===","){row.push(field);field="";}
+    else if(ch==="\n"||ch==="\r"){if(ch==="\r"&&text[i+1]==="\n")i++;row.push(field);field="";if(row.length>1||row[0]!=="")rows.push(row);row=[];}
+    else field+=ch;
+  }
+  if(field!==""||row.length){row.push(field);rows.push(row);}
+  return rows;
+}
+function hdParseCatalog(text){
+  const rows=parseCsv(text);if(rows.length<2)return null;
+  const head=rows[0].map(h=>h.trim().replace(/^\uFEFF/,""));
+  const ix=n=>head.indexOf(n);
+  const iT=ix("book_title"),iA=ix("author_name"),iC=ix("category_name"),iB=ix("bin_loc"),iE=ix("file_epub");
+  if([iT,iA,iC,iB,iE].some(i=>i<0))return null;
+  const ok=v=>v&&v.trim()&&v.trim()!=="[NA]";
+  const out=[];
+  for(let r=1;r<rows.length;r++){const c=rows[r];
+    if(!ok(c[iE])||!ok(c[iT])||!ok(c[iA])||!ok(c[iC]))continue;
+    let t=c[iT].trim();
+    if((t.startsWith("【")&&t.endsWith("】"))||(t.startsWith("《")&&t.endsWith("》")))t=t.slice(1,-1).trim();
+    out.push([t,c[iA].trim(),c[iC].trim(),(c[iB]||"").trim(),c[iE].trim()]);
+  }
+  return out.length>1000?out:null;
+}
+async function hdUpdateCatalog(){
+  if(hdUpdating)return;hdUpdating=true;
   try{
-    if(!haodooIndex)haodooIndex=await(await fetch("haodoo.json")).json();
-  }catch(e){$("hd-list").innerHTML='<p class="hd-note">書目載入失敗，請檢查網絡再試。</p>';return;}
-  haodooLoaded=true;
-  const input=$("hd-q");
-  let hdCat="",hdShown=50;
+    const resp=await fetch(HD_CSV_URL);if(!resp.ok)throw new Error(resp.status);
+    const idx=hdParseCatalog(await resp.text());
+    if(idx){haodooIndex=idx;
+      try{localStorage.setItem(HD_CACHE_KEY,JSON.stringify({ts:Date.now(),index:idx}));}catch(e){}
+      if(haodooLoaded){renderHdCats();renderHd();}
+    }
+  }catch(e){/* 靜默用快取 */}
+  hdUpdating=false;
+}
+function renderHdCats(){
   const catCounts={};
   haodooIndex.forEach(b=>{if(b[2])catCounts[b[2]]=(catCounts[b[2]]||0)+1;});
+  if(hdCat&&!catCounts[hdCat])hdCat="";
   const catsEl=$("hd-cats");
-  const renderCats=()=>{
-    const cats=["",...Object.keys(catCounts).sort((a,b)=>catCounts[b]-catCounts[a])];
-    catsEl.innerHTML=cats.map(c=>'<button type="button" class="hd-chip'+(c===hdCat?" sel":"")+'" data-cat="'+esc(c)+'">'+
-      (c?esc(c)+" "+catCounts[c]:"全部 "+haodooIndex.length)+"</button>").join("");
-    catsEl.querySelectorAll("[data-cat]").forEach(ch=>ch.onclick=()=>{hdCat=ch.dataset.cat;hdShown=50;renderCats();render();});
-  };
-  const render=()=>{
-    const q=input.value.trim().toLowerCase();
-    const list=$("hd-list");if(!list)return;
-    if(!q&&!hdCat){list.innerHTML='<p class="hd-note">好讀（haodoo.net）共 '+haodooIndex.length+' 本，揀分類瀏覽或輸入書名、作者搜尋，撳「加入書架」直接下載 EPUB。</p>';return;}
-    const all=haodooIndex.filter(b=>(!hdCat||b[2]===hdCat)&&(!q||(b[0]+b[1]).toLowerCase().includes(q)));
-    if(!all.length){list.innerHTML='<p class="hd-note">搵唔到相關書籍。</p>';return;}
-    const hits=all.slice(0,hdShown);
-    list.innerHTML='<p class="hd-note">共 '+all.length+' 本'+(hits.length<all.length?"，顯示首 "+hits.length+" 本":"")+'</p>'+hits.map((b,i)=>{
-      const added=books.some(x=>x.fileName===b[4]);
-      return '<div class="hd-row"><div class="hd-info"><div class="hd-title">'+esc(b[0])+'</div>'+
-        '<div class="hd-meta">'+esc(b[1])+(b[2]?" · "+esc(b[2]):"")+'</div></div>'+
-        '<button class="hd-add" data-hd="'+i+'" '+(added?"disabled":"")+'>'+(added?"已加入":"加入書架")+"</button></div>";
-    }).join("")+(hits.length<all.length?'<button type="button" class="hd-more" id="hd-more">載入更多（仲有 '+(all.length-hits.length)+' 本）</button>':"");
-    const moreBtn=$("hd-more");
-    if(moreBtn)moreBtn.onclick=()=>{hdShown+=50;render();};
-    list.querySelectorAll("[data-hd]").forEach(btn=>btn.onclick=async()=>{
-      const b=hits[+btn.dataset.hd];btn.disabled=true;btn.textContent="下載中…";
-      try{
-        const url="https://cdn.jsdelivr.net/gh/haodoo/haodoo-classic@main/html/PDB/"+b[3]+"/"+encodeURIComponent(b[4]);
-        const resp=await fetch(url);if(!resp.ok)throw new Error("下載失敗（"+resp.status+"）");
-        const blob=await resp.blob();
-        if(blob.size>20*1024*1024)throw new Error("超過 20 MB");
-        const file=new File([blob],b[4],{type:"application/epub+zip"});
-        const parsed=await parseEpub(file);
-        await saveBook({id:uid(),title:parsed.title||b[0],author:parsed.author||b[1],addedAt:Date.now(),lastReadAt:null,
-          finishedAt:null,progress:{chapterIndex:0,scrollRatio:0,percent:0},coverBlob:parsed.coverBlob,
-          coverColor:null,customCoverBlob:null,epubBlob:file,size:file.size,fileName:b[4],metadata:parsed.metadata||null});
-        await loadBooks();renderShelf();btn.textContent="已加入";toast("已加入《"+b[0]+"》");
-      }catch(err){btn.disabled=false;btn.textContent="加入書架";toast("加入失敗："+err.message);}
-    });
-  };
-  input.addEventListener("input",()=>{hdShown=50;render();});
-  renderCats();render();
+  const cats=["",...Object.keys(catCounts).sort((a,b)=>catCounts[b]-catCounts[a])];
+  catsEl.innerHTML=cats.map(c=>'<button type="button" class="hd-chip'+(c===hdCat?" sel":"")+'" data-cat="'+esc(c)+'">'+
+    (c?esc(c)+" "+catCounts[c]:"全部 "+haodooIndex.length)+"</button>").join("");
+  catsEl.querySelectorAll("[data-cat]").forEach(ch=>ch.onclick=()=>{hdCat=ch.dataset.cat;hdShown=50;renderHdCats();renderHd();});
+}
+function renderHd(){
+  const input=$("hd-q"),q=input.value.trim().toLowerCase();
+  const list=$("hd-list");if(!list)return;
+  if(!q&&!hdCat){list.innerHTML='<p class="hd-note">好讀（haodoo.net）共 '+haodooIndex.length+' 本，揀分類瀏覽或輸入書名、作者搜尋，撳「加入書架」直接下載 EPUB。</p>';return;}
+  const all=haodooIndex.filter(b=>(!hdCat||b[2]===hdCat)&&(!q||(b[0]+b[1]).toLowerCase().includes(q)));
+  if(!all.length){list.innerHTML='<p class="hd-note">搵唔到相關書籍。</p>';return;}
+  const hits=all.slice(0,hdShown);
+  list.innerHTML='<p class="hd-note">共 '+all.length+' 本'+(hits.length<all.length?"，顯示首 "+hits.length+" 本":"")+'</p>'+hits.map((b,i)=>{
+    const added=books.some(x=>x.fileName===b[4]);
+    return '<div class="hd-row"><div class="hd-info"><div class="hd-title">'+esc(b[0])+'</div>'+
+      '<div class="hd-meta">'+esc(b[1])+(b[2]?" · "+esc(b[2]):"")+'</div></div>'+
+      '<button class="hd-add" data-hd="'+i+'" '+(added?"disabled":"")+'>'+(added?"已加入":"加入書架")+"</button></div>";
+  }).join("")+(hits.length<all.length?'<button type="button" class="hd-more" id="hd-more">載入更多（仲有 '+(all.length-hits.length)+' 本）</button>':"");
+  const moreBtn=$("hd-more");
+  if(moreBtn)moreBtn.onclick=()=>{hdShown+=50;renderHd();};
+  list.querySelectorAll("[data-hd]").forEach(btn=>btn.onclick=async()=>{
+    const b=hits[+btn.dataset.hd];btn.disabled=true;btn.textContent="下載中…";
+    try{
+      const url="https://cdn.jsdelivr.net/gh/haodoo/haodoo-classic@main/html/PDB/"+b[3]+"/"+encodeURIComponent(b[4]);
+      const resp=await fetch(url);if(!resp.ok)throw new Error("下載失敗（"+resp.status+"）");
+      const blob=await resp.blob();
+      if(blob.size>20*1024*1024)throw new Error("超過 20 MB");
+      const file=new File([blob],b[4],{type:"application/epub+zip"});
+      const parsed=await parseEpub(file);
+      await saveBook({id:uid(),title:parsed.title||b[0],author:parsed.author||b[1],addedAt:Date.now(),lastReadAt:null,
+        finishedAt:null,progress:{chapterIndex:0,scrollRatio:0,percent:0},coverBlob:parsed.coverBlob,
+        coverColor:null,customCoverBlob:null,epubBlob:file,size:file.size,fileName:b[4],metadata:parsed.metadata||null});
+      await loadBooks();renderShelf();btn.textContent="已加入";toast("已加入《"+b[0]+"》");
+    }catch(err){btn.disabled=false;btn.textContent="加入書架";toast("加入失敗："+err.message);}
+  });
+}
+async function loadHaodoo(){
+  const cache=hdReadCache();
+  const stale=!cache||Date.now()-cache.ts>24*60*60*1000;
+  if(haodooLoaded){if(stale)hdUpdateCatalog();return;}
+  if(cache)haodooIndex=cache.index;
+  else{
+    try{haodooIndex=await(await fetch("haodoo.json")).json();}
+    catch(e){$("hd-list").innerHTML='<p class="hd-note">書目載入失敗，請檢查網絡再試。</p>';return;}
+  }
+  haodooLoaded=true;
+  $("hd-q").addEventListener("input",()=>{hdShown=50;renderHd();});
+  renderHdCats();renderHd();
+  if(stale)hdUpdateCatalog();
 }
 $("switch-shelf").addEventListener("click",()=>switchPage("shelf"));
 $("switch-haodoo").addEventListener("click",()=>switchPage("haodoo"));
