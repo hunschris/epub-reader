@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>私隱政策 — 電子書閱讀器</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif; line-height: 1.8; margin: 0; padding: 24px 20px 48px; color: #1a1a1a; background: #fff; }
+  main { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 1.6rem; margin-bottom: 0.2em; }
+  h2 { font-size: 1.15rem; margin-top: 1.8em; }
+  .updated { color: #666; font-size: 0.9rem; }
+  a { color: #1a56db; }
+  @media (prefers-color-scheme: dark) {
+    body { color: #e8e8e8; background: #121212; }
+    .updated { color: #aaa; }
+    a { color: #7aa5ff; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>私隱政策</h1>
+  <p class="updated">電子書閱讀器 · 最後更新：2026 年 12 月 27 日</p>
+
+  <h2>本應用程式做什麼</h2>
+  <p>「電子書閱讀器」是一個在瀏覽器中運行的電子書閱讀工具。用戶可以匯入自己的 EPUB 電子書，在自己的裝置上閱讀，並可選擇使用 Google 帳戶登入，將自己的書籍、閱讀進度、書籤與標註備份到用戶自己的 Google Drive。</p>
+
+  <h2>資料儲存在哪裡</h2>
+  <ul>
+    <li><strong>本機資料：</strong>書籍檔案、閱讀進度、書籤、標註與設定預設只儲存在用戶自己裝置的瀏覽器（IndexedDB）內，不會傳送到開發者的伺服器。</li>
+    <li><strong>雲端備份（可選）：</strong>只有在用戶主動登入 Google 帳戶並按下備份時，應用程式才會將用戶自己的書籍、閱讀進度、書籤與標註上載到用戶自己 Google Drive 的隱藏應用程式資料夾（appDataFolder）。此資料夾只有本應用程式可存取，用戶本人亦可在 Google Drive 設定中管理或刪除。</li>
+  </ul>
+
+  <h2>Google 帳戶權限</h2>
+  <p>本應用程式只請求 <code>https://www.googleapis.com/auth/drive.appdata</code> 權限，用途僅限於在用戶自己的 Google Drive 隱藏應用程式資料夾中建立、讀取與更新備份檔案。本應用程式無法存取用戶 Google Drive 中的其他檔案。</p>
+
+  <h2>開發者不收集資料</h2>
+  <p>開發者不會收集、存取、儲存或分享用戶的任何個人資料、書籍內容、閱讀進度、書籤或標註。本應用程式沒有開發者營運的後端伺服器來接收用戶資料，亦不包含廣告或第三方追蹤工具。備份資料只存在於用戶自己的裝置與用戶自己的 Google Drive 之間。</p>
+
+  <h2>資料刪除</h2>
+  <p>用戶可隨時清除瀏覽器網站資料以刪除本機資料；雲端備份可在 Google Drive「設定 → 管理應用程式」中刪除本應用程式的資料，或在 Google 帳戶的第三方存取權設定中撤銷本應用程式的授權。</p>
+
+  <h2>聯絡我們</h2>
+  <p>如對本私隱政策有任何疑問，請聯絡：<a href="mailto:hunschrischan@gmail.com">hunschrischan@gmail.com</a></p>
+
+  <p><a href="./">返回電子書閱讀器</a></p>
+</main>
+</body>
+</html>
