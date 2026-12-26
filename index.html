@@ -967,6 +967,7 @@ $("more-btn").addEventListener("click",()=>{
     '<button class="menu-item" id="more-select">選擇書籍</button>'+
     '<button class="menu-item" id="more-hide-finished" aria-pressed="'+(!!settings.hideFinished)+'">'+hideLabel()+"</button>"+
     '<button class="menu-item" id="more-theme">主題</button>'+
+    '<button class="menu-item" id="more-cloud">雲端備份（Google Drive）</button>'+
     '<button class="menu-item" id="more-backup">備份與還原</button>');
   $("more-select").onclick=()=>{closeSheet();enterSelecting();};
   $("more-hide-finished").onclick=async e=>{
@@ -991,6 +992,7 @@ $("more-btn").addEventListener("click",()=>{
       };
     });
   };
+  $("more-cloud").onclick=()=>{closeSheet();if(window.EbookDriveSync)window.EbookDriveSync.openPanel();};
   $("more-backup").onclick=()=>openBackupPanel();
 });
 function enterSelecting(){selecting=true;selected.clear();document.body.classList.add("selecting");renderShelf();updateSelectBar();}
@@ -1086,10 +1088,12 @@ function backupFilename(){
 }
 function openBackupPanel(){
   openSheet("<h2>備份與還原</h2>"+
-    "<p>此閱讀器不能直接寫入 iCloud，亦不會自動同步。製作備份檔案後，請經分享選單「儲存到檔案」存入 iCloud Drive；還原時揀返該備份檔案即可。</p>"+
+    "<p>雲端備份：用 Gmail 登入，書同進度備份去你自己 Google Drive。本地備份檔案：製作後經分享選單「儲存到檔案」存入 iCloud Drive，還原時揀返該檔案。</p>"+
     "<p>備份包含所有書、封面、閱讀進度、書籤、劃線同設定（共 "+books.length+" 本書）。</p>"+
+    '<button class="menu-item" id="bk-cloud">雲端備份（Google Drive）</button>'+
     '<button class="menu-item" id="bk-export">製作備份檔案</button>'+
     '<button class="menu-item" id="bk-import">由備份檔案還原</button>');
+  $("bk-cloud").onclick=()=>{closeSheet();if(window.EbookDriveSync)window.EbookDriveSync.openPanel();};
   $("bk-export").onclick=async()=>{
     try{
       toast("正在製作備份…");
@@ -2009,6 +2013,11 @@ async function deleteHighlight(id){
   $("reader-content").normalize();
   toast("已刪除劃線");
 }
+/* Google Drive 還原後刷新：reload 設定同書目再 render 書架 */
+window.ebookRefreshAfterRestore=async()=>{
+  await loadSettings();applyHomeTheme();
+  await loadBooks();renderShelf();
+};
 /* ================= 啟動 ================= */
 (async()=>{
   if(navigator.storage&&navigator.storage.persist){
@@ -2019,5 +2028,7 @@ async function deleteHighlight(id){
   renderShelf();
 })();
 </script>
+<script src="google-drive-sync/config.js"></script>
+<script src="google-drive-sync/drive-sync.js"></script>
 </body>
 </html>
