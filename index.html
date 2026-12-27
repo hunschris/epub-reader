@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>電子書閱讀器</title>
-<!--app-version:2026-12-27-drivefix1--><!-- 之後每次改 index.html 記得同步改呢個版本標記同 JS 嘅 APP_VERSION，下拉更新靠佢偵測新版 -->
+<!--app-version:2026-12-27-written1--><!-- 之後每次改 index.html 記得同步改呢個版本標記同 JS 嘅 APP_VERSION，下拉更新靠佢偵測新版 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -277,7 +277,7 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
     <div id="ws-wrap" style="display:none">
       <input id="ws-q" class="hd-search" type="search" placeholder="搜尋維基文庫書名或作者">
       <div id="ws-cats" class="hd-cats"></div>
-      <div id="ws-list"><p class="hd-note">維基文庫（zh.wikisource.org）免費古籍同公版作品，輸入書名或作者搜尋，撳書名睇簡介，撳「加入書架」會即場將全書章節砌成 EPUB。只列成書作品頁，單章節頁唔顯示。</p></div>
+      <div id="ws-list"><p class="hd-note">維基文庫（zh.wikisource.org）免費古籍與公版作品，輸入書名或作者搜尋，點擊書名查看簡介，點擊「加入書架」會即時將全書章節製成 EPUB。只列成書作品頁，單章節頁不顯示。</p></div>
     </div>
   </section>
   <section id="hd-detail" aria-label="書籍詳情"></section>
@@ -304,7 +304,7 @@ mark.search-hit{background:#f59e0b;color:#1c1917;border-radius:3px;padding:0 1px
     <button class="bar-btn" id="reader-back" aria-label="返回書架"></button>
     <div id="reader-title"></div>
     <button class="bar-btn" id="book-search-btn" aria-label="全書搜尋"></button>
-    <button class="bar-btn" id="bookmark-add" aria-label="加書籤"></button>
+    <button class="bar-btn" id="bookmark-add" aria-label="加入書籤"></button>
     <button class="bar-btn" id="settings-btn" aria-label="閱讀設定"></button>
   </div>
   <div id="settings-panel">
@@ -787,7 +787,7 @@ function renderShelf(){
       const hiddenMatch=settings.hideFinished&&books.some(b=>b.finishedAt&&((b.title||"").toLowerCase().includes(q)||(b.author||"").toLowerCase().includes(q)));
       shelf.innerHTML=hiddenMatch
         ? '<div id="empty"><div class="empty-title">已閱讀書籍已隱藏</div><div class="empty-text">符合「'+esc(searchQuery)+'」的書已標記為已閱讀，現正隱藏。按右上角「...」取消「隱藏已閱讀」即可顯示。</div></div>'
-        : '<div id="empty"><div class="empty-title">找不到符合的書籍</div><div class="empty-text">書架上沒有書名或作者包含「'+esc(searchQuery)+'」的書，試下其他關鍵字。</div></div>';
+        : '<div id="empty"><div class="empty-title">找不到符合的書籍</div><div class="empty-text">書架上沒有書名或作者包含「'+esc(searchQuery)+'」的書，請嘗試其他關鍵字。</div></div>';
     }else if(hiddenCount){
       shelf.innerHTML='<div id="empty"><div class="empty-title">已閱讀書籍已隱藏</div><div class="empty-text">書架共有 '+books.length+' 本書，其中 '+hiddenCount+' 本已閱讀現正隱藏。按右上角「...」取消「隱藏已閱讀」即可顯示。</div></div>';
     }else{
@@ -927,7 +927,7 @@ function openBookMenu(id){
   $("m-rename").onclick=()=>{
     openSheet("<h2>更改書名</h2>"+
       '<input type="text" id="rename-input" value="'+esc(b.title)+'">'+
-      '<p id="rename-error" style="color:#b3382c;display:none">書名唔可以空白，請輸入書名。</p>'+
+      '<p id="rename-error" style="color:#b3382c;display:none">書名不可空白，請輸入書名。</p>'+
       '<div class="sheet-actions"><button class="btn" id="rn-cancel">取消</button>'+
       '<button class="btn primary" id="rn-save">儲存</button></div>',{centered:true});
     const input=$("rename-input");input.focus();input.select();
@@ -965,7 +965,7 @@ function openBookMenu(id){
   };
   $("m-info").onclick=()=>showBookInfo(b);
   $("m-remove").onclick=()=>{
-    confirmSheet("移除書籍","<p>確定要移除《"+esc(b.title)+"》嗎？閱讀進度、書籤同劃線會一併刪除。</p>","移除",async()=>{
+    confirmSheet("移除書籍","<p>確定要移除《"+esc(b.title)+"》嗎？閱讀進度、書籤與劃線會一併刪除。</p>","移除",async()=>{
       await deleteBookCascade(b.id);await loadBooks();renderShelf();toast("已移除 1 本書");
     },true);
   };
@@ -1076,16 +1076,16 @@ function renderHdCats(){
 function renderHd(){
   const input=$("hd-q"),q=input.value.trim().toLowerCase();
   const list=$("hd-list");if(!list)return;
-  if(!q&&!hdCat){list.innerHTML='<p class="hd-note">好讀（haodoo.net）共 '+haodooIndex.length+' 本，揀分類瀏覽或輸入書名、作者搜尋，撳書名睇簡介，撳「加入書架」直接下載 EPUB。</p>';return;}
+  if(!q&&!hdCat){list.innerHTML='<p class="hd-note">好讀（haodoo.net）共 '+haodooIndex.length+' 本，選擇分類瀏覽或輸入書名、作者搜尋，點擊書名查看簡介，點擊「加入書架」直接下載 EPUB。</p>';return;}
   const all=haodooIndex.filter(b=>(!hdCat||b[2]===hdCat)&&(!q||(b[0]+b[1]).toLowerCase().includes(q)));
-  if(!all.length){list.innerHTML='<p class="hd-note">搵唔到相關書籍。</p>';return;}
+  if(!all.length){list.innerHTML='<p class="hd-note">找不到相關書籍。</p>';return;}
   const hits=all.slice(0,hdShown);
   list.innerHTML='<p class="hd-note">共 '+all.length+' 本'+(hits.length<all.length?"，顯示首 "+hits.length+" 本":"")+'</p>'+hits.map((b,i)=>{
     const added=books.some(x=>x.fileName===b[4]);
     return '<div class="hd-row"><div class="hd-info"><div class="hd-title">'+esc(b[0])+'</div>'+
       '<div class="hd-meta">'+esc(b[1])+(b[2]?" · "+esc(b[2]):"")+'</div></div>'+
       '<button class="hd-add" data-hd="'+i+'" '+(added?"disabled":"")+'>'+(added?"已加入":"加入書架")+"</button></div>";
-  }).join("")+(hits.length<all.length?'<button type="button" class="hd-more" id="hd-more">載入更多（仲有 '+(all.length-hits.length)+' 本）</button>':"");
+  }).join("")+(hits.length<all.length?'<button type="button" class="hd-more" id="hd-more">載入更多（尚有 '+(all.length-hits.length)+' 本）</button>':"");
   const moreBtn=$("hd-more");
   if(moreBtn)moreBtn.onclick=()=>{hdShown+=50;renderHd();};
   list.querySelectorAll("[data-hd]").forEach(btn=>btn.onclick=e=>{e.stopPropagation();hdAddBook(hits[+btn.dataset.hd],btn);});
@@ -1146,7 +1146,7 @@ async function openHdDetail(b){
   const addBtn=$("hd-detail-add");
   if(!added)addBtn.onclick=()=>hdAddBook(b,addBtn);
   const introEl=$("hd-intro");
-  if(!b[5]){introEl.innerHTML='<p class="hd-note">呢本書暫時冇簡介。</p>';return;}
+  if(!b[5]){introEl.innerHTML='<p class="hd-note">此書暫時沒有簡介。</p>';return;}
   const cached=hdIntroCacheGet(b[5]);
   if(cached){introEl.innerHTML=cached.split("\n\n").map(p=>"<p>"+esc(p)+"</p>").join("");return;}
   /* jsDelivr 對部分檔案回 403，失敗或抽取唔到文字就試 raw.githubusercontent 備用來源 */
@@ -1168,7 +1168,7 @@ async function openHdDetail(b){
     }catch(e){/* 試下一個來源 */}
   }
   /* 拎到頁面但冇簡介文字（只有製作感謝/勘誤表）唔係網絡問題 */
-  introEl.innerHTML=fetched?'<p class="hd-note">呢本書暫時冇簡介。</p>'
+  introEl.innerHTML=fetched?'<p class="hd-note">此書暫時沒有簡介。</p>'
     :'<p class="hd-note">簡介載入失敗，請稍後再試。</p>';
 }
 async function loadHaodoo(){
@@ -1226,7 +1226,7 @@ async function wsFetchPage(srsearch,offset){
 }
 function renderWsList(){
   const list=$("ws-list");
-  if(!wsHits.length){list.innerHTML='<p class="hd-note">搵唔到相關作品，試下用書名全名搜尋或揀其他分類。</p>';return;}
+  if(!wsHits.length){list.innerHTML='<p class="hd-note">找不到相關作品，請嘗試以書名全名搜尋或選擇其他分類。</p>';return;}
   const catLabel=(WS_CATS.find(c=>c[0]===wsCat)||[])[1]||"";
   list.innerHTML='<p class="hd-note">'+(wsCat?esc(catLabel)+"分類 · ":"")+"顯示 "+wsHits.length+" 部作品</p>"+wsHits.map((b,i)=>{
     const added=books.some(x=>x.fileName===wsFileName(b.title));
@@ -1255,7 +1255,7 @@ async function wsLoadMore(btn){
 }
 async function wsSearch(){
   const q=$("ws-q").value.trim();const list=$("ws-list");
-  if(!q&&!wsCat){wsHits=[];list.innerHTML='<p class="hd-note">維基文庫（zh.wikisource.org）免費古籍同公版作品，揀分類瀏覽或輸入書名、作者搜尋，撳書名睇簡介，撳「加入書架」會即場將全書章節砌成 EPUB。只列成書作品頁，單章節頁同法律文書唔顯示。</p>';return;}
+  if(!q&&!wsCat){wsHits=[];list.innerHTML='<p class="hd-note">維基文庫（zh.wikisource.org）免費古籍與公版作品，選擇分類瀏覽或輸入書名、作者搜尋，點擊書名查看簡介，點擊「加入書架」會即時將全書章節製成 EPUB。只列成書作品頁，單章節頁與法律文書不顯示。</p>';return;}
   if(wsSearching)return;wsSearching=true;
   list.innerHTML='<p class="hd-note">搜尋中…</p>';
   try{
@@ -1331,7 +1331,7 @@ async function openWsDetail(b){
       (chapters.length?"<br>共 "+chapters.length+" 章":"")+(cats.length?"<br>"+esc(cats.join(" · ")):"");
     const paras=wsIntroParas(html);
     $("hd-intro").innerHTML=paras.length?paras.map(p=>"<p>"+esc(p)+"</p>").join("")
-      :'<p class="hd-note">呢部作品暫時冇簡介。</p>';
+      :'<p class="hd-note">此作品暫時沒有簡介。</p>';
   }catch(e){$("hd-intro").innerHTML='<p class="hd-note">簡介載入失敗，請稍後再試。</p>';}
 }
 function wsChapterXhtml(title,html){
@@ -1366,7 +1366,7 @@ async function wsAddBook(b,btn){
         const html=data.parse&&data.parse.text&&data.parse.text["*"]||"";
         const label=ct.includes("/")?ct.slice(ct.indexOf("/")+1):ct;
         results[i]={label,xhtml:wsChapterXhtml(label,html)};
-        done++;btn.textContent="砌書中 "+done+"/"+chapters.length;
+        done++;btn.textContent="製書中 "+done+"/"+chapters.length;
       }
     }
     await Promise.all([worker(),worker(),worker(),worker()]);
@@ -1511,7 +1511,7 @@ async function buildBackup(){
     const epubBlob=b.epubBlob||rec.epubBlob||null;
     const coverBlob=b.coverBlob||rec.coverBlob||null;
     const customCoverBlob=b.customCoverBlob||rec.customCoverBlob||null;
-    if(!epubBlob||!epubBlob.size)throw new Error("找不到《"+(b.title||"")+"》嘅書籍檔案，無法備份");
+    if(!epubBlob||!epubBlob.size)throw new Error("找不到《"+(b.title||"")+"》的書籍檔案，無法備份");
     files.push({name:epubPath,data:new Uint8Array(await epubBlob.arrayBuffer())});
     let coverPath=null,customCoverPath=null;
     if(coverBlob&&coverBlob.size){coverPath="covers/"+n+"-epub."+extOf(coverBlob);
@@ -1552,8 +1552,8 @@ function backupFilename(){
 }
 function openBackupPanel(){
   openSheet("<h2>備份與還原</h2>"+
-    "<p>雲端備份：用 Gmail 登入，書同進度備份去你自己 Google Drive。本地備份檔案：製作後經分享選單「儲存到檔案」存入 iCloud Drive，還原時揀返該檔案。</p>"+
-    "<p>備份包含所有書、封面、閱讀進度、書籤、劃線同設定（共 "+books.length+" 本書）。</p>"+
+    "<p>雲端備份：以 Gmail 登入，書籍與進度備份至你的 Google Drive。本機備份檔案：製作後經分享選單「儲存到檔案」存入 iCloud Drive，還原時選擇該檔案。</p>"+
+    "<p>備份包含所有書籍、封面、閱讀進度、書籤、劃線與設定（共 "+books.length+" 本書）。</p>"+
     '<button class="menu-item" id="bk-cloud">雲端備份（Google Drive）</button>'+
     '<button class="menu-item" id="bk-export">製作備份檔案</button>'+
     '<button class="menu-item" id="bk-import">由備份檔案還原</button>');
@@ -2151,7 +2151,7 @@ document.querySelectorAll("[data-page-mode]").forEach(b=>{
     applyTheme();
     if(settings.pageMode==="tap")snapTapPage();
     toast(settings.pageMode==="tap"
-      ?"點擊翻頁：撳右邊下一頁、左邊上一頁、中間工具列"
+      ?"點擊翻頁：點擊右邊下一頁、左邊上一頁、中間工具列"
       :"滑動翻頁：上下滑動閱讀");
   });
 });
@@ -2172,7 +2172,7 @@ $("bookmark-add").addEventListener("click",async()=>{
   const bm={id:uid(),bookId:curBook.id,chapterIndex:curBook.progress.chapterIndex,
     scrollRatio:curBook.progress.scrollRatio,label:chapterLabel(curBook.progress.chapterIndex),
     createdAt:Date.now()};
-  await dbPut("bookmarks",bm);curBookmarks.push(bm);toast("已加書籤");
+  await dbPut("bookmarks",bm);curBookmarks.push(bm);toast("已加入書籤");
 });
 /* 抽屜：目錄 / 書籤 / 劃線 */
 let drawerTab="toc";
@@ -2202,7 +2202,7 @@ function renderDrawer(){
     list.querySelectorAll("[data-goto]").forEach(el=>el.onclick=()=>{
       $("drawer").classList.remove("open");gotoChapter(+el.dataset.goto);});
   }else if(drawerTab==="bookmarks"){
-    if(!curBookmarks.length){list.innerHTML='<div class="bm-item">未有書籤。按右上角書籤圖示加入。</div>';return;}
+    if(!curBookmarks.length){list.innerHTML='<div class="bm-item">尚無書籤。按右上角書籤圖示加入。</div>';return;}
     list.innerHTML=curBookmarks.slice().sort((a,b)=>a.chapterIndex-b.chapterIndex||a.scrollRatio-b.scrollRatio)
       .map(bm=>'<div class="bm-item"><div class="bm-text">'+esc(bm.label)+'</div>'+
         '<div class="bm-actions"><button class="bm-go" data-bm-go="'+bm.id+'">前往</button>'+
@@ -2214,7 +2214,7 @@ function renderDrawer(){
       await dbDelete("bookmarks",el.dataset.bmDel);
       curBookmarks=curBookmarks.filter(x=>x.id!==el.dataset.bmDel);renderDrawer();});
   }else{
-    if(!curHighlights.length){list.innerHTML='<div class="bm-item">未有劃線。選取文字後按底部「劃線」按鈕。</div>';return;}
+    if(!curHighlights.length){list.innerHTML='<div class="bm-item">尚無劃線。選取文字後按底部「劃線」按鈕。</div>';return;}
     list.innerHTML=curHighlights.slice().sort((a,b)=>a.chapterIndex-b.chapterIndex||(a.startOffset||0)-(b.startOffset||0))
       .map(hl=>'<div class="bm-item"><div class="bm-text"><mark class="hl" style="background:'+hl.color+'">'+esc(hl.text)+'</mark></div>'+
         '<div class="bm-meta"><span class="bm-chapter">'+esc(chapterLabel(hl.chapterIndex))+'</span></div>'+
@@ -2270,7 +2270,7 @@ function renderSearchResults(){
   count.textContent=bookSearchTotal>bookSearchResults.length
     ?"共 "+bookSearchTotal+" 處，顯示首 "+bookSearchResults.length+" 處"
     :"共 "+bookSearchTotal+" 處";
-  if(!bookSearchResults.length){list.innerHTML='<div class="bm-item">全書搵唔到「'+esc(q)+'」。</div>';return;}
+  if(!bookSearchResults.length){list.innerHTML='<div class="bm-item">全書找不到「'+esc(q)+'」。</div>';return;}
   list.innerHTML=bookSearchResults.map((r,i)=>
     '<button class="search-item" data-search-go="'+i+'"><span class="search-ctx">'+
     esc(r.before)+'<mark class="search-hit">'+esc(r.hit)+'</mark>'+esc(r.after)+
@@ -2420,7 +2420,7 @@ async function createHighlightFromSelection(){
   const cap=captureSelection()||rememberedSel;
   if(!cap||!curBook){
     if(curBook&&curHighlights.length)openDrawer("highlights");
-    else toast("先長按選取文字，再按「劃線」就可以 highlight。");
+    else toast("先長按選取文字，再按「劃線」即可標註。");
     return;
   }
   const hl={id:uid(),bookId:curBook.id,chapterIndex:cap.chapterIndex,
@@ -2435,7 +2435,7 @@ async function createHighlightFromSelection(){
   const sel=window.getSelection();if(sel)sel.removeAllRanges();
   clearRememberedSelection();
   setBars(true);openColorRow();updateProgress();
-  toast("已劃線，可揀顏色");
+  toast("已劃線，可選擇顏色");
 }
 $("highlight-btn").addEventListener("pointerdown",e=>{
   /* 撳掣一刻先捕捉選取，避免 iOS 先摺疊選取先至 click */
@@ -2481,7 +2481,7 @@ async function deleteHighlight(id){
    書架捲到頂向下拉：重新讀 IndexedDB 書架 + 檢查頁面新版。
    唔自動做 Drive 同步（backup 會彈 Google 登入同意、restore 會改本地進度），
    Drive 備份維持喺「備份與還原」面板手動做。 */
-const APP_VERSION="2026-12-27-drivefix1";
+const APP_VERSION="2026-12-27-written1";
 (function(){
   const THRESHOLD=56;
   const ptr=document.createElement("div");ptr.id="ptr";
@@ -2586,6 +2586,6 @@ window.ebookRefreshAfterRestore=async()=>{
 })();
 </script>
 <script src="google-drive-sync/config.js"></script>
-<script src="google-drive-sync/drive-sync.js?v=2026-12-27-drivefix1"></script>
+<script src="google-drive-sync/drive-sync.js?v=2026-12-27-written1"></script>
 </body>
 </html>

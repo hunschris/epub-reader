@@ -68,7 +68,7 @@ function loadGIS(){
   });
 }
 function friendlyAuthError(msg){
-  if(/popup/i.test(msg))return "Google 登入已過期，自動同步唔可以自己彈授權窗";
+  if(/popup/i.test(msg))return "Google 登入已過期，自動同步無法自行彈出授權視窗";
   if(/cancel|closed|dismiss/i.test(msg))return "Google 登入已取消";
   return msg||"Google 登入失敗";
 }
@@ -140,7 +140,7 @@ async function driveFetch(path,opts,retried){
     accessToken=null;tokenExpiry=0;localStorage.setItem(LS_PENDING,"1");
     throw new Error("PENDING_AUTH");
   }
-  if(r.status===401)throw new Error("Google 登入已過期，請撳「立即備份去 Drive」重新授權");
+  if(r.status===401)throw new Error("Google 登入已過期，請點擊「立即備份至 Drive」重新授權");
   if(!r.ok)throw new Error("Drive 請求失敗（"+r.status+"）");
   return r;
 }
@@ -189,7 +189,7 @@ async function uploadResumable(meta,blob,mime,existingId){
     body:JSON.stringify(meta)});
   if(!init.ok)throw new Error("Drive 上載失敗（"+init.status+"）");
   const session=init.headers.get("Location");
-  if(!session)throw new Error("Drive 上載失敗（拎唔到上載連結）");
+  if(!session)throw new Error("Drive 上載失敗（無法取得上載連結）");
   const CHUNK=4*1024*1024; /* 256KB 倍數 */
   let offset=0;
   while(offset<blob.size){
@@ -253,7 +253,7 @@ async function doBackup(onProgress,interactive){
     const f=filesById.get(b.id)||{};
     const entry=Object.assign({},b,{updatedAt:bookTime(b)});
     try{
-      if(!f.epubBlob)throw new Error("本地找不到書籍檔案");
+      if(!f.epubBlob)throw new Error("本機找不到書籍檔案");
       const name=b.id+".epub", hash=await sha256(f.epubBlob);
       const ex=remote.get(name);
       if(!ex||!ex.appProperties||ex.appProperties.sha256!==hash||!(+ex.size>0)){
@@ -293,9 +293,9 @@ async function doBackup(onProgress,interactive){
     (!after.get(b.epubFile)||!(+after.get(b.epubFile).size>0)));
   for(const b of missing)
     if(!failures.some(x=>x.title===(b.title||b.id)))
-      failures.push({title:b.title||b.id,reason:"上載後喺 Drive 找不到書籍檔案"});
+      failures.push({title:b.title||b.id,reason:"上載後在 Drive 找不到書籍檔案"});
   if(manifestBooks.length!==books.length)
-    failures.push({title:"（書目核對）",reason:"本地 "+books.length+" 本，雲端書目 "+
+    failures.push({title:"（書目核對）",reason:"本機 "+books.length+" 本，雲端書目 "+
       manifestBooks.length+" 本"});
   if(!failures.length){
     localStorage.setItem(LS_LAST,String(Date.now()));
@@ -325,7 +325,7 @@ async function restore(onProgress){
   await ensureToken(true);
   const remote=await listAppFiles();
   const mFile=remote.get(MANIFEST_NAME);
-  if(!mFile)throw new Error("Drive 未有備份，請先做一次備份");
+  if(!mFile)throw new Error("Drive 尚無備份，請先進行一次備份");
   const manifest=JSON.parse(await (await downloadFile(mFile.id)).text());
   if(manifest.format!=="dian-zi-shu-yue-du-qi-drive-backup")
     throw new Error("Drive 備份格式不正確");
@@ -409,20 +409,20 @@ function openPanel(){
     'width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:20px;'+
     'max-height:85vh;overflow:auto;font-size:15px;line-height:1.6">'+
     "<h2 style='margin:0 0 8px'>Google Drive 備份</h2>"+
-    "<p>用 Gmail 登入，書、封面、進度、劃線、書籤同設定備份去你自己 "+
-    "Google Drive 嘅 app 專用資料夾（Drive 畫面睇唔到檔案，佔用你自己配額）。</p>"+
+    "<p>以 Gmail 登入，書籍、封面、進度、劃線、書籤與設定備份至你的 "+
+    "Google Drive 應用程式專用資料夾（Drive 畫面看不到檔案，佔用你的配額）。</p>"+
     '<p id="ds-status">'+(userEmail?"已登入："+esc(userEmail):"未登入")+
     (last?"<br>上次同步："+esc(new Date(last).toLocaleString("zh-Hant")):"")+
     (localStorage.getItem(LS_DIRTY)?"<br>有未同步變更":"")+
-    (pendingAuth()?"<br>Google 登入已過期，自動同步唔可以自己彈授權窗。"+
-      "撳下面「立即備份去 Drive」授權一次就會同步。":"")+
+    (pendingAuth()?"<br>Google 登入已過期，自動同步無法自行彈出授權視窗。"+
+      "點擊下方「立即備份至 Drive」授權一次即可同步。":"")+
     (!pendingAuth()&&lastErrorText()?"<br>上次同步未完成："+esc(lastErrorText())+
-      "<br>可以撳「立即備份去 Drive」再試":"")+"</p>"+
-    '<button class="menu-item" id="ds-backup">立即備份去 Drive</button>'+
+      "<br>可點擊「立即備份至 Drive」再試":"")+"</p>"+
+    '<button class="menu-item" id="ds-backup">立即備份至 Drive</button>'+
     '<button class="menu-item" id="ds-restore">由 Drive 還原/同步</button>'+
     '<label style="display:block;padding:10px 4px"><input type="checkbox" id="ds-auto" '+
     (localStorage.getItem(LS_AUTO)==="1"?"checked":"")+
-    "> 自動同步（開 app 同切去背景時備份）</label>"+
+    "> 自動同步（開啟應用程式與切換至背景時備份）</label>"+
     '<button class="menu-item" id="ds-signout">登出 Google 帳戶</button>'+
     '<button class="menu-item" id="ds-close">關閉</button></div>';
   document.body.appendChild(wrap);
@@ -433,21 +433,21 @@ function openPanel(){
       let msg;
       if(label==="備份"){
         msg=r.failed&&r.failed.length
-          ?"備份未完成：本地 "+r.books+" 本，雲端書目 "+r.cloudBooks+" 本，"+
+          ?"備份未完成：本機 "+r.books+" 本，雲端書目 "+r.cloudBooks+" 本，"+
             r.failed.length+" 本失敗：\n"+r.failed.map(x=>"《"+x.title+"》"+x.reason).join("\n")+
-            "\n修好後再撳「立即備份去 Drive」會補齊。"
+            "\n修復後再點擊「立即備份至 Drive」會補齊。"
           :"備份完成："+r.books+" 本全部上載並核對無誤。";
       }else{
         msg="還原完成：雲端共 "+r.total+" 本（備份時間 "+
           (r.exportedAt?new Date(r.exportedAt).toLocaleString("zh-Hant"):"未知")+
           (r.email?"，帳戶 "+r.email:"")+"），還原 "+r.restored+" 本，跳過 "+
-          r.skipped+" 本（本地較新）"+
+          r.skipped+" 本（本機較新）"+
           (r.failed&&r.failed.length?"，失敗 "+r.failed.length+" 本：\n"+
             r.failed.map(x=>"《"+x.title+"》"+x.reason).join("\n"):"")+"。";
       }
       status.style.whiteSpace="pre-line";status.textContent=msg;
     }catch(e){status.textContent=e.message==="PENDING_AUTH"?
-        "Google 登入已過期，請撳「立即備份去 Drive」授權一次。":
+        "Google 登入已過期，請點擊「立即備份至 Drive」授權一次。":
         label+"失敗："+friendlyAuthError(e.message)+"。可以再試一次。";}
   };
   wrap.querySelector("#ds-backup").onclick=()=>run(backup,"備份");
