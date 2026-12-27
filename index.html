@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>電子書閱讀器</title>
+<!--app-version:2026-12-27-ptr1--><!-- 之後每次改 index.html 記得同步改呢個版本標記同 JS 嘅 APP_VERSION，下拉更新靠佢偵測新版 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,7 +20,12 @@
 @media (prefers-color-scheme:dark){:root{--bg:#14161a;--surface:#1e2129;--card:#1e2129;--text:#ece7da;--ink:#ece7da;--dim:#9a9587;--border:#2e3138;--line:#2e3138;--accent:#8fc1ae;--on-accent:#10201a;--bar:rgba(20,22,26,.88)}}
 html[data-home-theme="night"]{--bg:#14161a;--surface:#1e2129;--card:#1e2129;--text:#ece7da;--ink:#ece7da;--dim:#9a9587;--border:#2e3138;--line:#2e3138;--accent:#8fc1ae;--on-accent:#10201a;--bar:rgba(20,22,26,.88)}
 html[data-home-theme="day"]{--bg:#f7f3ec;--surface:#fffdf8;--card:#fffdf8;--text:#26241f;--ink:#26241f;--dim:#7a7466;--border:#e3dcc9;--line:#e3dcc9;--accent:#2f5d50;--on-accent:#ffffff;--bar:rgba(247,243,236,.88)}
-html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overscroll-behavior-y:none}
+/* ---------- 下拉更新指示器 ---------- */
+#ptr{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:50%;z-index:35;display:flex;align-items:center;gap:8px;padding:9px 16px;border-radius:999px;background:var(--surface);border:1px solid var(--border);box-shadow:0 6px 20px rgba(0,0,0,.18);font-size:14px;color:var(--dim);opacity:0;pointer-events:none;transform:translate(-50%,-64px)}
+#ptr .ptr-spin{width:16px;height:16px;flex:none;border-radius:50%;border:2px solid var(--border);border-top-color:var(--accent)}
+#ptr.spinning .ptr-spin{animation:ptr-rot .7s linear infinite}
+@keyframes ptr-rot{to{transform:rotate(360deg)}}
 button{font-family:inherit;cursor:pointer;color:inherit;background:none;border:none;min-height:32px}
 input{font-family:inherit}
 #app{max-width:768px;margin:0 auto;min-height:100dvh;padding:0 16px}
@@ -2469,6 +2475,99 @@ async function deleteHighlight(id){
   $("reader-content").normalize();
   toast("已刪除劃線");
 }
+/* ================= 下拉更新（書架頁） =================
+   書架捲到頂向下拉：重新讀 IndexedDB 書架 + 檢查頁面新版。
+   唔自動做 Drive 同步（backup 會彈 Google 登入同意、restore 會改本地進度），
+   Drive 備份維持喺「備份與還原」面板手動做。 */
+const APP_VERSION="2026-12-27-ptr1";
+(function(){
+  const THRESHOLD=56;
+  const ptr=document.createElement("div");ptr.id="ptr";
+  ptr.innerHTML='<span class="ptr-spin"></span><span class="ptr-text">下拉更新</span>';
+  document.body.appendChild(ptr);
+  const ptrText=ptr.querySelector(".ptr-text"),ptrSpin=ptr.querySelector(".ptr-spin");
+  let startX=0,startY=0,pull=0,tracking=false,refreshing=false;
+  function eligible(e){
+    if(refreshing||selecting||window.scrollY>0)return false;
+    if(document.body.classList.contains("haodoo-mode"))return false;
+    if($("reader").classList.contains("open"))return false;
+    if($("hd-detail").classList.contains("open"))return false;
+    if(document.querySelector(".overlay.open"))return false;
+    if(e.touches.length!==1)return false;
+    if(e.target.closest("input,textarea,select,#page-switch,#select-bar,.sheet"))return false;
+    return true;
+  }
+  function show(p){
+    ptr.style.transition="none";
+    ptr.style.opacity=Math.min(1,p/THRESHOLD);
+    ptr.style.transform="translate(-50%,"+(-64+p)+"px)";
+    ptrSpin.style.transform="rotate("+(p*4)+"deg)";
+    ptrText.textContent=p>=THRESHOLD?"放開更新":"下拉更新";
+  }
+  function hide(){
+    ptr.style.transition="transform .25s ease,opacity .25s ease";
+    ptr.style.opacity=0;
+    ptr.style.transform="translate(-50%,-64px)";
+    ptr.classList.remove("spinning");
+  }
+  async function refresh(){
+    refreshing=true;
+    ptr.classList.add("spinning");
+    ptr.style.transition="transform .2s ease,opacity .2s ease";
+    ptr.style.opacity=1;
+    ptr.style.transform="translate(-50%,0)";
+    ptrText.textContent="更新中…";
+    try{
+      await loadSettings();applyHomeTheme();
+      await loadBooks();renderShelf();
+      /* 檢查新版：拎最新 index.html 版本標記，唔同就載入新版 */
+      let newVersion=false;
+      try{
+        const ctl=new AbortController();
+        const timer=setTimeout(()=>ctl.abort(),6000);
+        const r=await fetch(location.pathname+"?v="+Date.now(),
+          {cache:"no-store",signal:ctl.signal});
+        clearTimeout(timer);
+        if(r.ok){
+          const m=(await r.text()).match(/app-version:([\w.-]+)/);
+          newVersion=!!(m&&m[1]!==APP_VERSION);
+        }
+      }catch(e){/* 離線/逾時照當冇新版 */}
+      if(newVersion){
+        ptrText.textContent="發現新版，載入中…";
+        setTimeout(()=>location.replace(location.pathname+"?v="+Date.now()),500);
+        return;
+      }
+      ptrText.textContent="已更新";
+      toast("書架已更新（"+books.length+" 本）");
+    }catch(e){
+      ptrText.textContent="更新失敗";
+      toast("更新失敗，請再試");
+    }
+    setTimeout(()=>{hide();refreshing=false;},450);
+  }
+  document.addEventListener("touchstart",e=>{
+    tracking=eligible(e);
+    if(tracking){startX=e.touches[0].clientX;startY=e.touches[0].clientY;pull=0;}
+  },{passive:true});
+  document.addEventListener("touchmove",e=>{
+    if(!tracking)return;
+    const dx=e.touches[0].clientX-startX,dy=e.touches[0].clientY-startY;
+    if(dy<=0||window.scrollY>0){pull=0;hide();return;}
+    if(dy<8||Math.abs(dx)>dy)return;/* 未夠距離/橫向滑動，唔搶 */
+    e.preventDefault();
+    pull=Math.min(dy*0.5,90);
+    show(pull);
+  },{passive:false});
+  function end(){
+    if(!tracking)return;
+    tracking=false;
+    if(pull>=THRESHOLD)refresh();else hide();
+    pull=0;
+  }
+  document.addEventListener("touchend",end,{passive:true});
+  document.addEventListener("touchcancel",end,{passive:true});
+})();
 /* Google Drive 還原後刷新：reload 設定同書目再 render 書架 */
 window.ebookRefreshAfterRestore=async()=>{
   await loadSettings();applyHomeTheme();
