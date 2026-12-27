@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>電子書閱讀器</title>
-<!--app-version:2026-12-27-autosync1--><!-- 之後每次改 index.html 記得同步改呢個版本標記同 JS 嘅 APP_VERSION，下拉更新靠佢偵測新版 -->
+<!--app-version:2026-12-27-autosync2--><!-- 之後每次改 index.html 記得同步改呢個版本標記同 JS 嘅 APP_VERSION，下拉更新靠佢偵測新版 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -2481,7 +2481,7 @@ async function deleteHighlight(id){
    書架捲到頂向下拉：重新讀 IndexedDB 書架 + 檢查頁面新版。
    唔自動做 Drive 同步（backup 會彈 Google 登入同意、restore 會改本地進度），
    Drive 備份維持喺「備份與還原」面板手動做。 */
-const APP_VERSION="2026-12-27-autosync1";
+const APP_VERSION="2026-12-27-autosync2";
 (function(){
   const THRESHOLD=56;
   const ptr=document.createElement("div");ptr.id="ptr";
@@ -2586,6 +2586,6 @@ window.ebookRefreshAfterRestore=async()=>{
 })();
 </script>
 <script src="google-drive-sync/config.js"></script>
-<script src="google-drive-sync/drive-sync.js?v=2026-12-27-autosync1"></script>
+<script src="google-drive-sync/drive-sync.js?v=2026-12-27-autosync2"></script>
 </body>
 </html>

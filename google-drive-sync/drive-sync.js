@@ -24,7 +24,8 @@ if(!CLIENT_ID||CLIENT_ID.indexOf("YOUR_")===0){
 const SCOPE="openid email profile https://www.googleapis.com/auth/drive.appdata";
 const MANIFEST_NAME="ebook-reader-manifest.json";
 const LS_AUTO="ebook-drive-auto-sync", LS_LAST="ebook-drive-last-sync", LS_EMAIL="ebook-drive-email",
-  LS_DIRTY="ebook-drive-dirty", LS_ERR="ebook-drive-last-error", LS_COUNT="ebook-drive-last-count";
+  LS_DIRTY="ebook-drive-dirty", LS_ERR="ebook-drive-last-error", LS_COUNT="ebook-drive-last-count",
+  LS_PENDING="ebook-drive-pending-auth";
 
 /* ---------- IndexedDB（同 index.html 同一個 DB） ---------- */
 function openDB(){
@@ -50,6 +51,7 @@ const dbPut=(s,v)=>idb(s,"readwrite",os=>os.put(v));
 /* ---------- GIS 登入 ---------- */
 let tokenClient=null, accessToken=null, tokenExpiry=0, userEmail=localStorage.getItem(LS_EMAIL)||"";
 let tokenWaiter=null; /* {resolve,reject,timer} 目前等緊 token 嘅呼叫 */
+const tokenValid=()=>!!accessToken&&Date.now()<tokenExpiry-60000;
 function settleToken(err,token){
   const w=tokenWaiter;tokenWaiter=null;
   if(!w)return;
@@ -64,6 +66,11 @@ function loadGIS(){
     s.onload=resolve;s.onerror=()=>reject(new Error("載入 Google 登入失敗（可能離線）"));
     document.head.appendChild(s);
   });
+}
+function friendlyAuthError(msg){
+  if(/popup/i.test(msg))return "Google 登入已過期，自動同步唔可以自己彈授權窗";
+  if(/cancel|closed|dismiss/i.test(msg))return "Google 登入已取消";
+  return msg||"Google 登入失敗";
 }
 async function ensureToken(interactive){
   if(accessToken&&Date.now()<tokenExpiry-60000)return accessToken;
@@ -83,12 +90,12 @@ async function ensureToken(interactive){
           tokenExpiry=Date.now()+((resp.expires_in||3600)*1000);
           fetchUserEmail().finally(()=>settleToken(null,accessToken));
         },
-        error_callback:err=>settleToken(new Error((err&&err.message)||"Google 登入取消或失敗"))
+        error_callback:err=>settleToken(new Error(friendlyAuthError((err&&err.message)||"")))
       });
     }
     /* interactive=false 時用 prompt:"" 嘗試靜默拎 token（已授權先得，唔彈窗） */
     try{tokenClient.requestAccessToken({prompt:interactive?"consent":""});}
-    catch(e){settleToken(e);}
+    catch(e){settleToken(new Error(friendlyAuthError(e.message||String(e))));}
   });
   if(tokenWaiter)tokenWaiter.promise=promise;
   return promise;
@@ -113,17 +120,25 @@ let authInteractive=true; /* 自動同步時 false：只准靜默續期，唔彈
 async function driveFetch(path,opts,retried){
   opts=opts||{};
   let token;
-  try{token=await ensureToken(false);}
-  catch(e){
-    if(!authInteractive)throw new Error("Google 授權已過期，請撳「立即備份去 Drive」重新授權");
-    token=await ensureToken(true);
+  if(!authInteractive){
+    /* 自動同步：token 未過期先做，過期唔彈 popup，標記待授權 */
+    if(!tokenValid()){localStorage.setItem(LS_PENDING,"1");
+      throw new Error("PENDING_AUTH");}
+    token=accessToken;
+  }else{
+    try{token=await ensureToken(false);}
+    catch(e){token=await ensureToken(true);}
   }
   const r=await fetch("https://www.googleapis.com/"+path,Object.assign({},opts,{
     headers:Object.assign({Authorization:"Bearer "+token},opts.headers||{})
   }));
-  if(r.status===401&&!retried){
+  if(r.status===401&&!retried&&authInteractive){
     accessToken=null;tokenExpiry=0;
     return driveFetch(path,opts,true);
+  }
+  if(r.status===401&&!authInteractive){
+    accessToken=null;tokenExpiry=0;localStorage.setItem(LS_PENDING,"1");
+    throw new Error("PENDING_AUTH");
   }
   if(r.status===401)throw new Error("Google 登入已過期，請撳「立即備份去 Drive」重新授權");
   if(!r.ok)throw new Error("Drive 請求失敗（"+r.status+"）");
@@ -176,6 +191,8 @@ async function doBackup(onProgress,interactive){
   const say=onProgress||(()=>{});
   authInteractive=interactive;
   try{
+  if(!interactive&&!tokenValid()){
+    localStorage.setItem(LS_PENDING,"1");throw new Error("PENDING_AUTH");}
   await ensureToken(interactive);
   const [books,files,bookmarks,highlights,settingsRows]=await Promise.all([
     dbGetAll("books"),dbGetAll("files"),dbGetAll("bookmarks"),
@@ -219,9 +236,12 @@ async function doBackup(onProgress,interactive){
   localStorage.setItem(LS_LAST,String(Date.now()));
   localStorage.setItem(LS_COUNT,String(books.length));
   localStorage.removeItem(LS_DIRTY);localStorage.removeItem(LS_ERR);
+  localStorage.removeItem(LS_PENDING);hideSyncPrompt();
   return {books:books.length,exportedAt:manifest.exportedAt};
   }catch(e){
-    localStorage.setItem(LS_ERR,JSON.stringify({at:Date.now(),message:e.message||String(e)}));
+    /* 待授權唔係失敗，唔記錄警告，唔嚇用戶 */
+    if(e.message!=="PENDING_AUTH")
+      localStorage.setItem(LS_ERR,JSON.stringify({at:Date.now(),message:friendlyAuthError(e.message||String(e))}));
     throw e;
   }finally{authInteractive=true;}
 }
@@ -281,8 +301,15 @@ async function restore(onProgress){
 /* ---------- UI 面板 ---------- */
 function lastErrorText(){
   try{const e=JSON.parse(localStorage.getItem(LS_ERR)||"null");
-    return e?e.message+"（"+new Date(e.at).toLocaleString("zh-Hant")+"）":"";}
+    if(!e)return "";
+    /* 啱啱同步成功／冇未同步變更，舊錯誤唔再顯示 */
+    const last=+localStorage.getItem(LS_LAST)||0;
+    if(last>=e.at||!localStorage.getItem(LS_DIRTY))return "";
+    return friendlyAuthError(e.message)+"（"+new Date(e.at).toLocaleString("zh-Hant")+"）";}
   catch(err){return "";}
+}
+function pendingAuth(){
+  return !!localStorage.getItem(LS_PENDING)&&!!localStorage.getItem(LS_DIRTY);
 }
 function esc(s){return String(s||"").replace(/[&<>"']/g,
   c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
@@ -302,8 +329,10 @@ function openPanel(){
     '<p id="ds-status">'+(userEmail?"已登入："+esc(userEmail):"未登入")+
     (last?"<br>上次同步："+esc(new Date(last).toLocaleString("zh-Hant")):"")+
     (localStorage.getItem(LS_DIRTY)?"<br>有未同步變更":"")+
-    (lastErrorText()?"<br>⚠️ 上次自動同步失敗："+esc(lastErrorText())+
-      "<br>請撳「立即備份去 Drive」重新授權":"")+"</p>"+
+    (pendingAuth()?"<br>Google 登入已過期，自動同步唔可以自己彈授權窗。"+
+      "撳下面「立即備份去 Drive」授權一次就會同步。":"")+
+    (!pendingAuth()&&lastErrorText()?"<br>上次同步未完成："+esc(lastErrorText())+
+      "<br>可以撳「立即備份去 Drive」再試":"")+"</p>"+
     '<button class="menu-item" id="ds-backup">立即備份去 Drive</button>'+
     '<button class="menu-item" id="ds-restore">由 Drive 還原/同步</button>'+
     '<label style="display:block;padding:10px 4px"><input type="checkbox" id="ds-auto" '+
@@ -317,8 +346,9 @@ function openPanel(){
     try{status.textContent=label+"中…";
       const r=await fn(t=>{status.textContent=t;});
       status.textContent=label+"完成："+JSON.stringify(r);
-    }catch(e){status.textContent=label+"失敗："+e.message+
-      "。請撳「立即備份去 Drive」重新授權再試。";}
+    }catch(e){status.textContent=e.message==="PENDING_AUTH"?
+        "Google 登入已過期，請撳「立即備份去 Drive」授權一次。":
+        label+"失敗："+friendlyAuthError(e.message)+"。可以再試一次。";}
   };
   wrap.querySelector("#ds-backup").onclick=()=>run(backup,"備份");
   wrap.querySelector("#ds-restore").onclick=async()=>{
@@ -358,7 +388,52 @@ async function hasUnsynced(){
 async function autoBackup(force){
   if(!autoEnabled())return;
   if(!force&&!(await hasUnsynced()))return;
-  try{await backup(null,false);}catch(e){/* 錯誤已記錄，面板會顯示 */}
+  if(!tokenValid()){
+    /* 過期唔試彈 popup（iOS 會擋），標記待授權，等用戶手勢提示 */
+    if(!localStorage.getItem(LS_DIRTY))
+      localStorage.setItem(LS_DIRTY,String(Date.now()));
+    localStorage.setItem(LS_PENDING,"1");armGesturePrompt();return;
+  }
+  try{await backup(null,false);}
+  catch(e){if(e.message==="PENDING_AUTH")armGesturePrompt();}
+}
+/* 待授權提示：用戶下次手勢時出細提示，一撳授權同步；每 session 最多出一次 */
+let promptArmed=false,promptShown=false;
+function armGesturePrompt(){
+  if(promptArmed||promptShown)return;promptArmed=true;
+  const onGesture=()=>{
+    document.removeEventListener("pointerdown",onGesture,true);
+    promptArmed=false;
+    if(pendingAuth())showSyncPrompt();
+  };
+  document.addEventListener("pointerdown",onGesture,true);
+}
+function showSyncPrompt(){
+  if(promptShown||document.getElementById("drive-sync-prompt"))return;
+  promptShown=true;
+  const el=document.createElement("div");
+  el.id="drive-sync-prompt";
+  el.style.cssText="position:fixed;left:50%;transform:translateX(-50%);"+
+    "bottom:calc(env(safe-area-inset-bottom,0px) + 76px);z-index:9998;"+
+    "background:var(--surface,#222);color:var(--text,#fff);border-radius:999px;"+
+    "padding:8px 8px 8px 16px;display:flex;align-items:center;gap:10px;"+
+    "box-shadow:0 4px 20px rgba(0,0,0,.35);font-size:14px;max-width:92vw";
+  el.innerHTML="<span>有變更未同步</span>"+
+    '<button id="dsp-go" style="border:0;border-radius:999px;padding:7px 14px;'+
+    'background:#2e7d5b;color:#fff;font-size:14px">授權同步</button>'+
+    '<button id="dsp-x" aria-label="關閉" style="border:0;background:none;'+
+    'color:inherit;font-size:16px;padding:4px 6px">✕</button>';
+  document.body.appendChild(el);
+  el.querySelector("#dsp-x").onclick=hideSyncPrompt;
+  el.querySelector("#dsp-go").onclick=async()=>{
+    const btn=el.querySelector("#dsp-go");btn.textContent="同步中…";btn.disabled=true;
+    try{await backup(null,true);hideSyncPrompt();}
+    catch(e){btn.textContent="再試一次";btn.disabled=false;}
+  };
+}
+function hideSyncPrompt(){
+  const el=document.getElementById("drive-sync-prompt");
+  if(el)el.remove();
 }
 function scheduleAuto(){
   if(!autoEnabled())return;
@@ -370,16 +445,18 @@ function scheduleAuto(){
 }
 function markDirty(){
   localStorage.setItem(LS_DIRTY,String(Date.now()));
+  if(autoEnabled()&&!tokenValid()){
+    localStorage.setItem(LS_PENDING,"1");armGesturePrompt();}
   scheduleAuto();
 }
 document.addEventListener("visibilitychange",()=>{
   if(document.visibilityState==="hidden"){
     /* iOS 切背景隨時殺頁：token 仲有效先即刻備份，唔彈窗 */
-    if(accessToken&&Date.now()<tokenExpiry-60000)autoBackup();
+    if(tokenValid())autoBackup();
   }else scheduleAuto();
 });
 window.addEventListener("pagehide",()=>{
-  if(accessToken&&Date.now()<tokenExpiry-60000)autoBackup();
+  if(tokenValid())autoBackup();
 });
 window.addEventListener("online",()=>scheduleAuto());
 window.addEventListener("load",()=>setTimeout(()=>autoBackup(),3000));
