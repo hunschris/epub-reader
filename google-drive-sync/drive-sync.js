@@ -117,18 +117,18 @@ function signOut(){
 
 /* ---------- Drive API（appDataFolder） ---------- */
 let authInteractive=true; /* 自動同步時 false：只准靜默續期，唔彈授權窗 */
-async function driveFetch(path,opts,retried){
-  opts=opts||{};
-  let token;
+async function getToken(){
   if(!authInteractive){
-    /* 自動同步：token 未過期先做，過期唔彈 popup，標記待授權 */
     if(!tokenValid()){localStorage.setItem(LS_PENDING,"1");
       throw new Error("PENDING_AUTH");}
-    token=accessToken;
-  }else{
-    try{token=await ensureToken(false);}
-    catch(e){token=await ensureToken(true);}
+    return accessToken;
   }
+  try{return await ensureToken(false);}
+  catch(e){return ensureToken(true);}
+}
+async function driveFetch(path,opts,retried){
+  opts=opts||{};
+  const token=await getToken();
   const r=await fetch("https://www.googleapis.com/"+path,Object.assign({},opts,{
     headers:Object.assign({Authorization:"Bearer "+token},opts.headers||{})
   }));
@@ -146,16 +146,28 @@ async function driveFetch(path,opts,retried){
 }
 async function listAppFiles(){
   const q=encodeURIComponent("trashed=false");
-  const r=await driveFetch("drive/v3/files?spaces=appDataFolder&q="+q+
-    "&fields=files(id,name,size,modifiedTime,appProperties)&pageSize=1000");
-  const data=await r.json();
   const map=new Map();
-  for(const f of data.files||[])map.set(f.name,f);
+  let pageToken="";
+  do{
+    const r=await driveFetch("drive/v3/files?spaces=appDataFolder&q="+q+
+      "&fields=nextPageToken,files(id,name,size,modifiedTime,appProperties)&pageSize=1000"+
+      (pageToken?"&pageToken="+encodeURIComponent(pageToken):""));
+    const data=await r.json();
+    for(const f of data.files||[]){
+      /* 同名檔案可能有舊副本（例如 manifest）：用最新修改嗰個，唔好隨機揀到舊版 */
+      const ex=map.get(f.name);
+      if(!ex||String(f.modifiedTime||"")>String(ex.modifiedTime||""))map.set(f.name,f);
+    }
+    pageToken=data.nextPageToken||"";
+  }while(pageToken);
   return map;
 }
 async function uploadFile(name,blob,mime,existingId,appProperties){
   const meta={name:name,mimeType:mime,appProperties:appProperties||{}};
   if(!existingId)meta.parents=["appDataFolder"];
+  /* Drive multipart 上傳上限 5MB：大書要用 resumable，唔係成個備份會中途失敗、
+     manifest 停留舊版（還原就少咗之後加嘅書） */
+  if(blob.size>4.5*1024*1024)return uploadResumable(meta,blob,mime,existingId);
   const boundary="ebook"+Math.random().toString(36).slice(2);
   const body=new Blob([
     "--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n",
@@ -166,6 +178,35 @@ async function uploadFile(name,blob,mime,existingId,appProperties){
     :"upload/drive/v3/files?uploadType=multipart";
   const r=await driveFetch(url,{method:existingId?"PATCH":"POST",body:body});
   return r.json();
+}
+async function uploadResumable(meta,blob,mime,existingId){
+  const token=await getToken();
+  const initUrl="https://www.googleapis.com/upload/drive/v3/files"+
+    (existingId?"/"+existingId:"")+"?uploadType=resumable";
+  const init=await fetch(initUrl,{method:existingId?"PATCH":"POST",
+    headers:{Authorization:"Bearer "+token,"Content-Type":"application/json; charset=UTF-8",
+      "X-Upload-Content-Type":mime,"X-Upload-Content-Length":String(blob.size)},
+    body:JSON.stringify(meta)});
+  if(!init.ok)throw new Error("Drive 上載失敗（"+init.status+"）");
+  const session=init.headers.get("Location");
+  if(!session)throw new Error("Drive 上載失敗（拎唔到上載連結）");
+  const CHUNK=4*1024*1024; /* 256KB 倍數 */
+  let offset=0;
+  while(offset<blob.size){
+    const end=Math.min(offset+CHUNK,blob.size);
+    const r=await fetch(session,{method:"PUT",
+      headers:{"Content-Range":"bytes "+offset+"-"+(end-1)+"/"+blob.size},
+      body:blob.slice(offset,end)});
+    if(r.status===308){ /* 繼續：跟 server 講嘅已收位置 */
+      const range=r.headers.get("Range");
+      const m=range&&range.match(/-(\d+)$/);
+      offset=m?+m[1]+1:end;
+      continue;
+    }
+    if(!r.ok)throw new Error("Drive 上載失敗（"+r.status+"）");
+    return r.json().catch(()=>({}));
+  }
+  return {};
 }
 async function downloadFile(id){
   const r=await driveFetch("drive/v3/files/"+id+"?alt=media");
@@ -199,31 +240,44 @@ async function doBackup(onProgress,interactive){
     dbGetAll("highlights"),dbGetAll("settings")]);
   const filesById=new Map(files.map(f=>[f.id,f]));
   const remote=await listAppFiles();
-  const manifestBooks=[];
+  /* 拎舊 manifest：個別書上載失敗時保留舊記錄，唔好令佢喺雲端消失 */
+  let oldById=new Map();
+  const oldM=remote.get(MANIFEST_NAME);
+  if(oldM){
+    try{const om=JSON.parse(await (await downloadFile(oldM.id)).text());
+      for(const b of om.books||[])oldById.set(b.id,b);}catch(e){}
+  }
+  const manifestBooks=[],failures=[];
   let done=0;
   for(const b of books){
     const f=filesById.get(b.id)||{};
     const entry=Object.assign({},b,{updatedAt:bookTime(b)});
-    if(f.epubBlob){
+    try{
+      if(!f.epubBlob)throw new Error("本地找不到書籍檔案");
       const name=b.id+".epub", hash=await sha256(f.epubBlob);
       const ex=remote.get(name);
-      if(!ex||!ex.appProperties||ex.appProperties.sha256!==hash){
+      if(!ex||!ex.appProperties||ex.appProperties.sha256!==hash||!(+ex.size>0)){
         say("上載《"+(b.title||"")+"》…");
         await uploadFile(name,f.epubBlob,"application/epub+zip",
           ex&&ex.id,{sha256:hash});
       }
       entry.epubFile=name;entry.epubSha256=hash;entry.epubSize=f.epubBlob.size;
+      const cover=f.customCoverBlob||f.coverBlob;
+      if(cover){
+        const cname=b.id+".cover", chash=await sha256(cover);
+        const cex=remote.get(cname);
+        if(!cex||!cex.appProperties||cex.appProperties.sha256!==chash||!(+cex.size>0))
+          await uploadFile(cname,cover,cover.type||"image/jpeg",cex&&cex.id,{sha256:chash});
+        entry.coverFile=cname;entry.coverSha256=chash;
+        entry.coverIsCustom=!!f.customCoverBlob;
+      }
+      manifestBooks.push(entry);
+    }catch(e){
+      if(e.message==="PENDING_AUTH")throw e;
+      failures.push({title:b.title||b.id,reason:friendlyAuthError(e.message||String(e))});
+      const old=oldById.get(b.id);
+      manifestBooks.push(old||entry); /* 保留舊記錄／至少保留書目，唔靜默唔見 */
     }
-    const cover=f.customCoverBlob||f.coverBlob;
-    if(cover){
-      const name=b.id+".cover", hash=await sha256(cover);
-      const ex=remote.get(name);
-      if(!ex||!ex.appProperties||ex.appProperties.sha256!==hash)
-        await uploadFile(name,cover,cover.type||"image/jpeg",ex&&ex.id,{sha256:hash});
-      entry.coverFile=name;entry.coverSha256=hash;
-      entry.coverIsCustom=!!f.customCoverBlob;
-    }
-    manifestBooks.push(entry);
     done++;say("備份中 "+done+"/"+books.length);
   }
   const settings={};for(const r of settingsRows)settings[r.key]=r.value;
@@ -233,11 +287,29 @@ async function doBackup(onProgress,interactive){
   const mBlob=new Blob([JSON.stringify(manifest)],{type:"application/json"});
   const exM=remote.get(MANIFEST_NAME);
   await uploadFile(MANIFEST_NAME,mBlob,"application/json",exM&&exM.id,{});
-  localStorage.setItem(LS_LAST,String(Date.now()));
-  localStorage.setItem(LS_COUNT,String(books.length));
-  localStorage.removeItem(LS_DIRTY);localStorage.removeItem(LS_ERR);
-  localStorage.removeItem(LS_PENDING);hideSyncPrompt();
-  return {books:books.length,exportedAt:manifest.exportedAt};
+  /* 核對：本地本數 vs manifest 本數，再確認每本 EPUB 真係喺 Drive */
+  const after=await listAppFiles();
+  const missing=manifestBooks.filter(b=>b.epubFile&&
+    (!after.get(b.epubFile)||!(+after.get(b.epubFile).size>0)));
+  for(const b of missing)
+    if(!failures.some(x=>x.title===(b.title||b.id)))
+      failures.push({title:b.title||b.id,reason:"上載後喺 Drive 找不到書籍檔案"});
+  if(manifestBooks.length!==books.length)
+    failures.push({title:"（書目核對）",reason:"本地 "+books.length+" 本，雲端書目 "+
+      manifestBooks.length+" 本"});
+  if(!failures.length){
+    localStorage.setItem(LS_LAST,String(Date.now()));
+    localStorage.setItem(LS_COUNT,String(books.length));
+    localStorage.removeItem(LS_DIRTY);localStorage.removeItem(LS_ERR);
+    localStorage.removeItem(LS_PENDING);hideSyncPrompt();
+  }else{
+    /* 有失敗唔報成功、唔清 dirty，下次會再試 */
+    localStorage.setItem(LS_ERR,JSON.stringify({at:Date.now(),
+      message:"備份未完成："+failures.length+" 本失敗（"+
+        failures.map(x=>"《"+x.title+"》").join("、")+"）"}));
+  }
+  return {books:books.length,cloudBooks:manifestBooks.length,
+    failed:failures,exportedAt:manifest.exportedAt};
   }catch(e){
     /* 待授權唔係失敗，唔記錄警告，唔嚇用戶 */
     if(e.message!=="PENDING_AUTH")
@@ -261,26 +333,37 @@ async function restore(onProgress){
   const localById=new Map(localBooks.map(b=>[b.id,b]));
   const localFilesById=new Map(localFiles.map(f=>[f.id,f]));
   let restored=0,skipped=0;
+  const failed=[];
   for(const mb of manifest.books||[]){
-    const local=localById.get(mb.id);
-    const remoteNewer=!local||(mb.updatedAt||0)>bookTime(local);
-    const lf=localFilesById.get(mb.id)||{};
-    const needEpub=mb.epubFile&&(!lf.epubBlob||remoteNewer);
-    if(!remoteNewer&&!needEpub){skipped++;continue;}
-    say("還原《"+(mb.title||"")+"》…");
-    const {epubFile,epubSha256,epubSize,coverFile,coverSha256,coverIsCustom,updatedAt,...meta}=mb;
-    if(remoteNewer)await dbPut("books",meta);
-    let epubBlob=lf.epubBlob||null,coverBlob=lf.coverBlob||null,
-        customCoverBlob=lf.customCoverBlob||null;
-    if(needEpub&&remote.get(epubFile))
-      epubBlob=await downloadFile(remote.get(epubFile).id);
-    if(coverFile&&remote.get(coverFile)&&(!coverBlob||remoteNewer)){
-      const c=await downloadFile(remote.get(coverFile).id);
-      if(coverIsCustom)customCoverBlob=c;else coverBlob=c;
+    try{
+      const local=localById.get(mb.id);
+      const remoteNewer=!local||(mb.updatedAt||0)>bookTime(local);
+      const lf=localFilesById.get(mb.id)||{};
+      const needEpub=mb.epubFile&&(!lf.epubBlob||remoteNewer);
+      if(!remoteNewer&&!needEpub){skipped++;continue;}
+      say("還原《"+(mb.title||"")+"》…");
+      const {epubFile,epubSha256,epubSize,coverFile,coverSha256,coverIsCustom,updatedAt,...meta}=mb;
+      let epubBlob=lf.epubBlob||null,coverBlob=lf.coverBlob||null,
+          customCoverBlob=lf.customCoverBlob||null;
+      if(needEpub){
+        const rf=remote.get(epubFile);
+        if(!rf)throw new Error("Drive 找不到書籍檔案（備份時可能未上載成功）");
+        epubBlob=await downloadFile(rf.id);
+        if(epubSize&&epubBlob.size!==epubSize)
+          throw new Error("下載檔案大小不符（"+epubBlob.size+" / "+epubSize+"）");
+      }
+      if(coverFile&&remote.get(coverFile)&&(!coverBlob||remoteNewer)){
+        try{const c=await downloadFile(remote.get(coverFile).id);
+          if(coverIsCustom)customCoverBlob=c;else coverBlob=c;}catch(e){}
+      }
+      if(remoteNewer)await dbPut("books",meta);
+      await dbPut("files",{id:mb.id,epubBlob:epubBlob,coverBlob:coverBlob,
+        customCoverBlob:customCoverBlob});
+      restored++;
+    }catch(e){
+      if(e.message==="PENDING_AUTH")throw e;
+      failed.push({title:mb.title||mb.id,reason:friendlyAuthError(e.message||String(e))});
     }
-    await dbPut("files",{id:mb.id,epubBlob:epubBlob,coverBlob:coverBlob,
-      customCoverBlob:customCoverBlob});
-    restored++;
   }
   /* 書籤/劃線：以 id 合併（union），唔刪本地已有 */
   for(const store of ["bookmarks","highlights"]){
@@ -295,7 +378,9 @@ async function restore(onProgress){
       await dbPut("settings",{key:k,value:manifest.settings[k]});
   localStorage.setItem(LS_LAST,String(Date.now()));
   localStorage.removeItem(LS_ERR);
-  return {restored:restored,skipped:skipped,total:(manifest.books||[]).length};
+  return {restored:restored,skipped:skipped,failed:failed,
+    total:(manifest.books||[]).length,exportedAt:manifest.exportedAt||"",
+    email:userEmail};
 }
 
 /* ---------- UI 面板 ---------- */
@@ -345,7 +430,22 @@ function openPanel(){
   const run=async(fn,label)=>{
     try{status.textContent=label+"中…";
       const r=await fn(t=>{status.textContent=t;});
-      status.textContent=label+"完成："+JSON.stringify(r);
+      let msg;
+      if(label==="備份"){
+        msg=r.failed&&r.failed.length
+          ?"備份未完成：本地 "+r.books+" 本，雲端書目 "+r.cloudBooks+" 本，"+
+            r.failed.length+" 本失敗：\n"+r.failed.map(x=>"《"+x.title+"》"+x.reason).join("\n")+
+            "\n修好後再撳「立即備份去 Drive」會補齊。"
+          :"備份完成："+r.books+" 本全部上載並核對無誤。";
+      }else{
+        msg="還原完成：雲端共 "+r.total+" 本（備份時間 "+
+          (r.exportedAt?new Date(r.exportedAt).toLocaleString("zh-Hant"):"未知")+
+          (r.email?"，帳戶 "+r.email:"")+"），還原 "+r.restored+" 本，跳過 "+
+          r.skipped+" 本（本地較新）"+
+          (r.failed&&r.failed.length?"，失敗 "+r.failed.length+" 本：\n"+
+            r.failed.map(x=>"《"+x.title+"》"+x.reason).join("\n"):"")+"。";
+      }
+      status.style.whiteSpace="pre-line";status.textContent=msg;
     }catch(e){status.textContent=e.message==="PENDING_AUTH"?
         "Google 登入已過期，請撳「立即備份去 Drive」授權一次。":
         label+"失敗："+friendlyAuthError(e.message)+"。可以再試一次。";}
