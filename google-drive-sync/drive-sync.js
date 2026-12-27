@@ -23,7 +23,8 @@ if(!CLIENT_ID||CLIENT_ID.indexOf("YOUR_")===0){
 }
 const SCOPE="openid email profile https://www.googleapis.com/auth/drive.appdata";
 const MANIFEST_NAME="ebook-reader-manifest.json";
-const LS_AUTO="ebook-drive-auto-sync", LS_LAST="ebook-drive-last-sync", LS_EMAIL="ebook-drive-email";
+const LS_AUTO="ebook-drive-auto-sync", LS_LAST="ebook-drive-last-sync", LS_EMAIL="ebook-drive-email",
+  LS_DIRTY="ebook-drive-dirty", LS_ERR="ebook-drive-last-error", LS_COUNT="ebook-drive-last-count";
 
 /* ---------- IndexedDB（同 index.html 同一個 DB） ---------- */
 function openDB(){
@@ -48,6 +49,13 @@ const dbPut=(s,v)=>idb(s,"readwrite",os=>os.put(v));
 
 /* ---------- GIS 登入 ---------- */
 let tokenClient=null, accessToken=null, tokenExpiry=0, userEmail=localStorage.getItem(LS_EMAIL)||"";
+let tokenWaiter=null; /* {resolve,reject,timer} 目前等緊 token 嘅呼叫 */
+function settleToken(err,token){
+  const w=tokenWaiter;tokenWaiter=null;
+  if(!w)return;
+  clearTimeout(w.timer);
+  if(err)w.reject(err);else w.resolve(token);
+}
 function loadGIS(){
   return new Promise((resolve,reject)=>{
     if(window.google&&google.accounts&&google.accounts.oauth2)return resolve();
@@ -60,22 +68,30 @@ function loadGIS(){
 async function ensureToken(interactive){
   if(accessToken&&Date.now()<tokenExpiry-60000)return accessToken;
   await loadGIS();
-  return new Promise((resolve,reject)=>{
+  if(accessToken&&Date.now()<tokenExpiry-60000)return accessToken;
+  if(tokenWaiter)return tokenWaiter.promise;
+  const promise=new Promise((resolve,reject)=>{
+    tokenWaiter={resolve:resolve,reject:reject,promise:null,
+      timer:setTimeout(()=>settleToken(new Error(
+        interactive?"Google 登入逾時，請再試":"Google 授權已過期，靜默續期失敗")),interactive?120000:15000)};
     if(!tokenClient){
       tokenClient=google.accounts.oauth2.initTokenClient({
         client_id:CLIENT_ID,scope:SCOPE,
         callback:resp=>{
-          if(resp.error)return reject(new Error(resp.error_description||resp.error));
+          if(resp.error)return settleToken(new Error(resp.error_description||resp.error));
           accessToken=resp.access_token;
           tokenExpiry=Date.now()+((resp.expires_in||3600)*1000);
-          fetchUserEmail().finally(()=>resolve(accessToken));
+          fetchUserEmail().finally(()=>settleToken(null,accessToken));
         },
-        error_callback:err=>reject(new Error((err&&err.message)||"Google 登入取消或失敗"))
+        error_callback:err=>settleToken(new Error((err&&err.message)||"Google 登入取消或失敗"))
       });
     }
-    /* interactive=false 時用 prompt:"" 嘗試靜默拎 token（已授權先得） */
-    tokenClient.requestAccessToken({prompt:interactive?"consent":""});
+    /* interactive=false 時用 prompt:"" 嘗試靜默拎 token（已授權先得，唔彈窗） */
+    try{tokenClient.requestAccessToken({prompt:interactive?"consent":""});}
+    catch(e){settleToken(e);}
   });
+  if(tokenWaiter)tokenWaiter.promise=promise;
+  return promise;
 }
 async function fetchUserEmail(){
   try{
@@ -93,13 +109,23 @@ function signOut(){
 }
 
 /* ---------- Drive API（appDataFolder） ---------- */
-async function driveFetch(path,opts){
+let authInteractive=true; /* 自動同步時 false：只准靜默續期，唔彈授權窗 */
+async function driveFetch(path,opts,retried){
   opts=opts||{};
-  const token=await ensureToken(false).catch(()=>ensureToken(true));
+  let token;
+  try{token=await ensureToken(false);}
+  catch(e){
+    if(!authInteractive)throw new Error("Google 授權已過期，請撳「立即備份去 Drive」重新授權");
+    token=await ensureToken(true);
+  }
   const r=await fetch("https://www.googleapis.com/"+path,Object.assign({},opts,{
     headers:Object.assign({Authorization:"Bearer "+token},opts.headers||{})
   }));
-  if(r.status===401){accessToken=null;throw new Error("Google 登入已過期，請重新登入");}
+  if(r.status===401&&!retried){
+    accessToken=null;tokenExpiry=0;
+    return driveFetch(path,opts,true);
+  }
+  if(r.status===401)throw new Error("Google 登入已過期，請撳「立即備份去 Drive」重新授權");
   if(!r.ok)throw new Error("Drive 請求失敗（"+r.status+"）");
   return r;
 }
@@ -139,9 +165,18 @@ async function sha256(blob){
 const bookTime=b=>Math.max(b.lastReadAt||0,b.addedAt||0,b.finishedAt||0);
 
 /* ---------- 備份（本地 → Drive） ---------- */
-async function backup(onProgress){
+let backupInflight=null;
+function backup(onProgress,interactive){
+  if(backupInflight)return backupInflight;
+  backupInflight=doBackup(onProgress,interactive!==false)
+    .finally(()=>{backupInflight=null;});
+  return backupInflight;
+}
+async function doBackup(onProgress,interactive){
   const say=onProgress||(()=>{});
-  await ensureToken(true);
+  authInteractive=interactive;
+  try{
+  await ensureToken(interactive);
   const [books,files,bookmarks,highlights,settingsRows]=await Promise.all([
     dbGetAll("books"),dbGetAll("files"),dbGetAll("bookmarks"),
     dbGetAll("highlights"),dbGetAll("settings")]);
@@ -182,12 +217,19 @@ async function backup(onProgress){
   const exM=remote.get(MANIFEST_NAME);
   await uploadFile(MANIFEST_NAME,mBlob,"application/json",exM&&exM.id,{});
   localStorage.setItem(LS_LAST,String(Date.now()));
+  localStorage.setItem(LS_COUNT,String(books.length));
+  localStorage.removeItem(LS_DIRTY);localStorage.removeItem(LS_ERR);
   return {books:books.length,exportedAt:manifest.exportedAt};
+  }catch(e){
+    localStorage.setItem(LS_ERR,JSON.stringify({at:Date.now(),message:e.message||String(e)}));
+    throw e;
+  }finally{authInteractive=true;}
 }
 
 /* ---------- 還原/同步（Drive → 本地，較新為準） ---------- */
 async function restore(onProgress){
   const say=onProgress||(()=>{});
+  authInteractive=true;
   await ensureToken(true);
   const remote=await listAppFiles();
   const mFile=remote.get(MANIFEST_NAME);
@@ -232,10 +274,16 @@ async function restore(onProgress){
     for(const k of Object.keys(manifest.settings))
       await dbPut("settings",{key:k,value:manifest.settings[k]});
   localStorage.setItem(LS_LAST,String(Date.now()));
+  localStorage.removeItem(LS_ERR);
   return {restored:restored,skipped:skipped,total:(manifest.books||[]).length};
 }
 
 /* ---------- UI 面板 ---------- */
+function lastErrorText(){
+  try{const e=JSON.parse(localStorage.getItem(LS_ERR)||"null");
+    return e?e.message+"（"+new Date(e.at).toLocaleString("zh-Hant")+"）":"";}
+  catch(err){return "";}
+}
 function esc(s){return String(s||"").replace(/[&<>"']/g,
   c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function openPanel(){
@@ -252,7 +300,10 @@ function openPanel(){
     "<p>用 Gmail 登入，書、封面、進度、劃線、書籤同設定備份去你自己 "+
     "Google Drive 嘅 app 專用資料夾（Drive 畫面睇唔到檔案，佔用你自己配額）。</p>"+
     '<p id="ds-status">'+(userEmail?"已登入："+esc(userEmail):"未登入")+
-    (last?"<br>上次同步："+esc(new Date(last).toLocaleString("zh-Hant")):"")+"</p>"+
+    (last?"<br>上次同步："+esc(new Date(last).toLocaleString("zh-Hant")):"")+
+    (localStorage.getItem(LS_DIRTY)?"<br>有未同步變更":"")+
+    (lastErrorText()?"<br>⚠️ 上次自動同步失敗："+esc(lastErrorText())+
+      "<br>請撳「立即備份去 Drive」重新授權":"")+"</p>"+
     '<button class="menu-item" id="ds-backup">立即備份去 Drive</button>'+
     '<button class="menu-item" id="ds-restore">由 Drive 還原/同步</button>'+
     '<label style="display:block;padding:10px 4px"><input type="checkbox" id="ds-auto" '+
@@ -266,7 +317,8 @@ function openPanel(){
     try{status.textContent=label+"中…";
       const r=await fn(t=>{status.textContent=t;});
       status.textContent=label+"完成："+JSON.stringify(r);
-    }catch(e){status.textContent=label+"失敗："+e.message;}
+    }catch(e){status.textContent=label+"失敗："+e.message+
+      "。請撳「立即備份去 Drive」重新授權再試。";}
   };
   wrap.querySelector("#ds-backup").onclick=()=>run(backup,"備份");
   wrap.querySelector("#ds-restore").onclick=async()=>{
@@ -288,15 +340,50 @@ function closePanel(){
 }
 
 /* ---------- 自動同步（可選，預設關） ---------- */
-async function autoBackup(){
-  if(localStorage.getItem(LS_AUTO)!=="1"||!navigator.onLine)return;
-  try{await ensureToken(false);await backup();}catch(e){/* 靜默，本地照用 */}
+let autoTimer=null, firstDirtyAt=0;
+function autoEnabled(){
+  return localStorage.getItem(LS_AUTO)==="1"&&!!userEmail&&navigator.onLine;
+}
+async function hasUnsynced(){
+  if(localStorage.getItem(LS_DIRTY))return true;
+  const last=+localStorage.getItem(LS_LAST)||0;
+  if(!last)return false;
+  try{
+    const books=await dbGetAll("books");
+    const lastCount=localStorage.getItem(LS_COUNT);
+    if(lastCount!==null&&+lastCount!==books.length)return true;
+    return books.some(b=>bookTime(b)>last);
+  }catch(e){return false;}
+}
+async function autoBackup(force){
+  if(!autoEnabled())return;
+  if(!force&&!(await hasUnsynced()))return;
+  try{await backup(null,false);}catch(e){/* 錯誤已記錄，面板會顯示 */}
+}
+function scheduleAuto(){
+  if(!autoEnabled())return;
+  if(!firstDirtyAt)firstDirtyAt=Date.now();
+  clearTimeout(autoTimer);
+  /* 變更後 20 秒 debounce；連續閱讀最多拖 60 秒 */
+  const delay=Math.min(20000,Math.max(1000,firstDirtyAt+60000-Date.now()));
+  autoTimer=setTimeout(()=>{firstDirtyAt=0;autoBackup(true);},delay);
+}
+function markDirty(){
+  localStorage.setItem(LS_DIRTY,String(Date.now()));
+  scheduleAuto();
 }
 document.addEventListener("visibilitychange",()=>{
-  if(document.visibilityState==="hidden")autoBackup();
+  if(document.visibilityState==="hidden"){
+    /* iOS 切背景隨時殺頁：token 仲有效先即刻備份，唔彈窗 */
+    if(accessToken&&Date.now()<tokenExpiry-60000)autoBackup();
+  }else scheduleAuto();
 });
-window.addEventListener("load",()=>setTimeout(autoBackup,3000));
+window.addEventListener("pagehide",()=>{
+  if(accessToken&&Date.now()<tokenExpiry-60000)autoBackup();
+});
+window.addEventListener("online",()=>scheduleAuto());
+window.addEventListener("load",()=>setTimeout(()=>autoBackup(),3000));
 
 window.EbookDriveSync={enabled:true,openPanel:openPanel,backup:backup,
-  restore:restore,signOut:signOut,getEmail:()=>userEmail};
+  restore:restore,signOut:signOut,getEmail:()=>userEmail,markDirty:markDirty};
 })();
